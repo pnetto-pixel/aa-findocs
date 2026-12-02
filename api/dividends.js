@@ -74,7 +74,7 @@ import { authenticate } from '../lib/auth.js';
 // v4: future-pay-date dividends now excluded (was: included as received income).
 // v3: pay dates now sourced from Polygon (was Nasdaq in v2, ex-date in v1).
 // v13: reconcile equal broker/API payments across month-boundary posting dates.
-const CACHE_VERSION = 'v14';
+const CACHE_VERSION = 'v15';
 const TIMEOUT_MS = 12000;
 // Max day gap when matching a Yahoo ex-date to a Polygon row's ex-date (sources can differ ±1d).
 const EX_DATE_MATCH_TOLERANCE_DAYS = 5;
@@ -380,11 +380,12 @@ export default async function handler(req, res) {
   const monthStart = todayISO.slice(0, 7) + '-01';
   const previousMonthEnd = new Date(Date.parse(monthStart + 'T00:00:00Z') - MS_PER_DAY).toISOString().slice(0, 10);
   const previousMonth = previousMonthEnd.slice(0, 7);
-  const pendingPreviousMonth = new Set();
+  const pendingPreviousMonth = new Map();
   const previousMonthCoverage = () => ({
     month: previousMonth,
     complete: pendingPreviousMonth.size === 0,
-    pendingTickers: [...pendingPreviousMonth].sort(),
+    pending: [...pendingPreviousMonth].sort(([a], [b]) => a.localeCompare(b))
+      .map(([ticker, { exDates, historyUnavailable }]) => ({ ticker, exDates: [...exDates].sort(), historyUnavailable })),
   });
 
   const transactions = body.transactions;
@@ -530,10 +531,14 @@ export default async function handler(req, res) {
   const heldBeforeCutoff = new Set(relevant
     .filter(tx => tx.side === 'buy' && Number(tx.qty) > 0 && tx.date <= previousMonthEnd)
     .map(tx => tx.ticker));
-  const flagPreviousMonth = ticker => {
+  const flagPreviousMonth = (ticker, exDate = null) => {
     // The broker import already supplies the authoritative ticker/month
     // amount under the same rule used to de-duplicate estimated payments.
-    if (!fidelityCoveredMonths.has(`${ticker}|${previousMonth}`)) pendingPreviousMonth.add(ticker);
+    if (fidelityCoveredMonths.has(`${ticker}|${previousMonth}`)) return;
+    if (!pendingPreviousMonth.has(ticker)) pendingPreviousMonth.set(ticker, { exDates: new Set(), historyUnavailable: false });
+    const pending = pendingPreviousMonth.get(ticker);
+    if (exDate) pending.exDates.add(exDate);
+    else pending.historyUnavailable = true;
   };
 
   // Cash that hasn't landed yet isn't received income. Yahoo lists recently-declared
@@ -595,7 +600,7 @@ export default async function handler(req, res) {
         payDateUncertainSkipped++;
         // Payment cannot predate the ex-date. Earlier unresolved payouts
         // may still land in the previous month, so keep them provisional.
-        if (exDate <= previousMonthEnd) flagPreviousMonth(ticker);
+        if (exDate <= previousMonthEnd) flagPreviousMonth(ticker, exDate);
         continue;
       }
       // De-dupe against Fidelity: if an exact Fidelity dividend already covers this
