@@ -598,6 +598,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
   const [txLoading, setTxLoading] = useState(true);
   const [txError, setTxError] = useState(null);
   const [divLastMonth, setDivLastMonth] = useState(null);
+  const [pendingDividends, setPendingDividends] = useState([]);
   const [divPlanComplete, setDivPlanComplete] = useState(null);
 
   const [groupBy, setGroupBy] = useState("Month");
@@ -674,7 +675,10 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
         // background and silently overwrites the KPI if the value differs.
         const applyDivData = (data, authoritative) => {
           if (!Array.isArray(data?.events)) {
-            if (authoritative) setDivPlanComplete(false);
+            if (authoritative) {
+              setPendingDividends([]);
+              setDivPlanComplete(false);
+            }
             return;
           }
           const now = new Date();
@@ -698,7 +702,12 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
             .filter((e) => e && (e.kind === "interest" || !e.kind) && e.date && e.date.startsWith(prefix) && Number(e.amount) > 0)
             .reduce((sum, e) => sum + Number(e.amount), 0);
           setDivLastMonth(apiTotal + bondTotal);
-          if (authoritative) setDivPlanComplete(data.meta?.payDatesWarm !== false);
+          if (authoritative) {
+            const coverage = data.meta?.previousMonthCoverage;
+            const matchesMonth = coverage?.month === prefix.slice(0, 7);
+            setPendingDividends(matchesMonth && Array.isArray(coverage.pending) ? coverage.pending : []);
+            setDivPlanComplete(matchesMonth && coverage.complete === true);
+          }
         };
         const { cached, fresh } = fetchDividendsCached({
           auth,
@@ -709,7 +718,10 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
         if (cached) applyDivData(cached, false);
         fresh
           .then(data => applyDivData(data, true))
-          .catch(() => setDivPlanComplete(false));
+          .catch(() => {
+            setPendingDividends([]);
+            setDivPlanComplete(false);
+          });
       })
       .catch((e) => {
         if (e.code === 401) {
@@ -935,6 +947,16 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
                   <InfoHelp title="Dividends source">
                     Received dividends from the previous month, from the Dividends tab.
                     {divPlanComplete === false && " The amount uses the available payment data and may change after refresh."}
+                    {divPlanComplete === false && pendingDividends.length > 0 && (
+                      <ul style={{ paddingLeft: 18, marginBottom: 0 }}>
+                        {pendingDividends.map(({ ticker, exDates, historyUnavailable }) => (
+                          <li key={ticker}>
+                            <strong>{ticker}</strong>
+                            {historyUnavailable ? " · Dividend history unavailable." : ` · Payment date unconfirmed for ex-dividend dates: ${exDates.join(", ")}.`}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </InfoHelp>
                 </div>
               )}
