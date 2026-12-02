@@ -16,7 +16,7 @@ import {
   Tooltip,
   ResponsiveContainer,
 } from "recharts";
-import { fetchDividendsCached } from "./lib/dividendsCache.js";
+import { previousMonthIncome, savedIncome, incomeChanged } from "./lib/contributionIncome.js";
 import { grossDellSalesUSD, initialDellPlan, previousDellSaleMonth, validDellAmount } from "./lib/contributionDell.js";
 import AccumulatedInvestmentCard, { GrowthTooltip } from "./AccumulatedInvestmentCard.jsx";
 import { buildContributionHistory } from "./lib/contributionHistory.js";
@@ -118,10 +118,10 @@ async function fetchTransactions(auth) {
     throw new Error(msg);
   }
   const data = await res.json();
-  return {
-    transactions: Array.isArray(data.transactions) ? data.transactions : [],
-    bondIncome: Array.isArray(data.bondIncome) ? data.bondIncome : [],
-  };
+  if (data.historyAvailable === false || !Array.isArray(data.transactions) || !Array.isArray(data.bondIncome)) {
+    throw new Error("Transaction history is unavailable.");
+  }
+  return data;
 }
 
 async function fetchContributionsHistory(auth) {
@@ -597,9 +597,10 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
   const [bondIncome, setBondIncome] = useState([]);
   const [txLoading, setTxLoading] = useState(true);
   const [txError, setTxError] = useState(null);
-  const [divLastMonth, setDivLastMonth] = useState(null);
-  const [pendingDividends, setPendingDividends] = useState([]);
-  const [divPlanComplete, setDivPlanComplete] = useState(null);
+  const divLastMonth = useMemo(() => txLoading || txError ? null : previousMonthIncome(bondIncome, month),
+    [txLoading, txError, bondIncome, month]);
+  const previousIncome = useRef(null);
+  const [incomeChange, setIncomeChange] = useState(null);
 
   const [groupBy, setGroupBy] = useState("Month");
   const [fromDate, setFromDate] = useState("");
@@ -629,6 +630,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
     fetchContributionsHistory(auth)
       .then(hist => {
         setCapacityHistory(hist);
+        previousIncome.current = savedIncome(hist[month]);
         planRevision.current = hist[month]?.planRevision || hist[month]?.savedAt || null;
         planConflict.current = false;
         setCapacityConflict(false);
@@ -668,60 +670,6 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
         setTransactions(txs);
         setBondIncome(bi);
         setTxLoading(false);
-        // Dividends last month - shared cache (memory + localStorage) across the
-        // Dividends/Performance/Contributions tabs, see src/lib/dividendsCache.js.
-        // A cached hit (from this session or a previous page load) renders
-        // instantly instead of "Loading…"; the fresh fetch always runs in the
-        // background and silently overwrites the KPI if the value differs.
-        const applyDivData = (data, authoritative) => {
-          if (!Array.isArray(data?.events)) {
-            if (authoritative) {
-              setPendingDividends([]);
-              setDivPlanComplete(false);
-            }
-            return;
-          }
-          const now = new Date();
-          const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-          const prefix = `${lm.getFullYear()}-${String(lm.getMonth() + 1).padStart(2, "0")}-`;
-          // Bucket by e.date (= payDate when known, else ex-date) — the same basis
-          // the Dividends tab uses, so the two screens stay in lockstep. Foreign tax
-          // withheld (data.foreignTax, negative totalReceived) is netted in too —
-          // dividend events carry the GROSS amount Fidelity reported.
-          const apiTotal = [...(data.events || []), ...(data.foreignTax || [])]
-            .filter((e) => e.date && e.date.startsWith(prefix))
-            .reduce((sum, e) => sum + (parseFloat(e.totalReceived) || 0), 0);
-          // Add real bond interest payments not returned by /api/dividends.
-          // This MUST mirror buildBondEvents() in Dividends.jsx (which treats
-          // entries with kind="interest" OR no kind at all as real bond interest)
-          // so this KPI stays in lockstep with the Dividends tab's "previous
-          // month" total. Stock dividends (kind="dividend") are excluded here —
-          // they already arrive via apiTotal from /api/dividends, so counting
-          // them again would double-count.
-          const bondTotal = (bi || [])
-            .filter((e) => e && (e.kind === "interest" || !e.kind) && e.date && e.date.startsWith(prefix) && Number(e.amount) > 0)
-            .reduce((sum, e) => sum + Number(e.amount), 0);
-          setDivLastMonth(apiTotal + bondTotal);
-          if (authoritative) {
-            const coverage = data.meta?.previousMonthCoverage;
-            const matchesMonth = coverage?.month === prefix.slice(0, 7);
-            setPendingDividends(matchesMonth && Array.isArray(coverage.pending) ? coverage.pending : []);
-            setDivPlanComplete(matchesMonth && coverage.complete === true);
-          }
-        };
-        const { cached, fresh } = fetchDividendsCached({
-          auth,
-          transactions: txs,
-          bondIncome: bi,
-          todayISO: localTodayISO(),
-        });
-        if (cached) applyDivData(cached, false);
-        fresh
-          .then(data => applyDivData(data, true))
-          .catch(() => {
-            setPendingDividends([]);
-            setDivPlanComplete(false);
-          });
       })
       .catch((e) => {
         if (e.code === 401) {
@@ -808,10 +756,10 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
   // fields stay untouched and no missing month is invented. The same single
   // read-modify-write also keeps capacityHistory in sync for immediate display.
   useEffect(() => {
-    if (!capacityLoaded || txLoading || txError || divPlanComplete === null || dellSale === null || month !== currentMonthKey()) return;
+    if (!capacityLoaded || txLoading || txError || divLastMonth === null || dellSale === null || month !== currentMonthKey()) return;
     const snapshot = {
       monthlyFixed: parseFloat(config.monthlyFixed) || 0,
-      dividends: divLastMonth ?? 0,
+      dividends: divLastMonth,
       dellSale,
       dellSaleMode: dellSaleMonth ? "previous-month" : "manual",
       extras: (config.extras || []).map((e) => ({
@@ -819,7 +767,8 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
         amount: parseFloat(e.value) || 0,
       })),
       planTotal,
-      planComplete: divPlanComplete,
+      planComplete: true,
+      dividendAmountAvailable: true,
       invested: computeMonthlyInvested(transactions, usdBrlRate, month),
     };
     const reconciled = reconcileContributionCapacityHistory(
@@ -846,6 +795,11 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
         return putContributionsSnapshot(auth, month, snapshot, reconcileInvested, planRevision.current);
       })
       .then(data => {
+        const previous = previousIncome.current;
+        if (incomeChanged(previous, snapshot.dividends)) {
+          setIncomeChange({ previous, current: snapshot.dividends });
+        }
+        previousIncome.current = snapshot.dividends;
         planRevision.current = data.planRevision || data.savedAt;
         window.dispatchEvent(new Event("contributions-saved"));
         if (revision === saveRevision.current) setCapacitySaveError(false);
@@ -861,7 +815,6 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
     capacityLoaded,
     txLoading,
     divLastMonth,
-    divPlanComplete,
     config.monthlyFixed,
     config.extras,
     dellSale,
@@ -935,34 +888,26 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
             <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"9px 0", borderBottom:`1px solid ${T.borderSoft}` }}>
               <span style={{ fontFamily:FONT_BODY, fontSize:13, color:T.textDim, flex:1 }}>Dividends (last month)</span>
               {divLastMonth === null ? (
-                <span role="status" style={{ fontSize: 12, color: divPlanComplete === false ? T.red : T.textDim }}>
-                  {divPlanComplete === false ? "Unavailable" : "Loading…"}
+                <span role="status" style={{ fontSize: 12, color: txError ? T.red : T.textDim }}>
+                  {txError ? "Unavailable" : "Loading…"}
                 </span>
               ) : (
                 <div style={{ display:"flex", alignItems:"center", gap:4 }}>
                   <span style={{ fontFamily:FONT_MONO, fontSize:13, color: divLastMonth > 0 ? T.text : T.textFaint }}>
                     {fmtUSD(divLastMonth, valuesHidden)}
                   </span>
-                  {divPlanComplete === false && <span role="status" style={{ fontSize: 11, color: T.gold }}>Provisional</span>}
                   <InfoHelp title="Dividends source">
-                    Received dividends from the previous month, from the Dividends tab.
-                    {divPlanComplete === false && " The amount uses the available payment data and may change after refresh."}
-                    {divPlanComplete === false && pendingDividends.length > 0 && (
-                      <ul style={{ paddingLeft: 18, marginBottom: 0 }}>
-                        {pendingDividends.map(({ ticker, exDates, historyUnavailable }) => (
-                          <li key={ticker}>
-                            <strong>{ticker}</strong>
-                            {historyUnavailable ? " · Dividend history unavailable." : ` · Payment date unconfirmed for ex-dividend dates: ${exDates.join(", ")}.`}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    Recorded dividends and interest from Transactions, less foreign tax withheld,
+                    by credit date in the previous calendar month.
                   </InfoHelp>
                 </div>
               )}
             </div>
+            {incomeChange && <div role="status" style={{ fontSize: 12, color: T.textDim }}>
+              Last month’s recorded income changed from {fmtUSD(incomeChange.previous, valuesHidden)} to {fmtUSD(incomeChange.current, valuesHidden)}.
+            </div>}
             <DellPlanRow
-              value={!dellSaleMonth && (txLoading || divPlanComplete === null || txError) ? null : dellSale}
+              value={!dellSaleMonth && (txLoading || txError) ? null : dellSale}
               sourceMonth={dellSaleMonth}
               valuesHidden={valuesHidden}
               onSave={value => { if (!planConflict.current) setManualDellSale(value); }}

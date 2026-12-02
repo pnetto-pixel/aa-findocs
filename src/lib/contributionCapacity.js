@@ -78,10 +78,15 @@ export function localContributionDate(date = new Date()) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(x => String(x).padStart(2, "0")).join("-");
 }
 
-// Holdings only consumes a completed server snapshot for the current month.
+// Holdings uses the same available monthly plan as Contributions.
 export function contributionBudgetForDate(snapshot, transactions, usdBrlRate, date) {
-  if (!snapshot || snapshot.planComplete === false || !Number.isFinite(snapshot.planTotal) ||
+  if (!snapshot || !Number.isFinite(snapshot.planTotal) ||
       snapshot.planTotal < 0 || !Array.isArray(transactions)) return null;
+  // Legacy provisional snapshots stored zero for both missing and real zero
+  // income. Only a nonzero recorded amount resolves that ambiguity.
+  const available = snapshot.dividendAmountAvailable ??
+    (snapshot.planComplete !== false || (Number.isFinite(snapshot.dividends) && snapshot.dividends !== 0));
+  if (!available) return null;
   const month = date.slice(0, 7);
   if (!(usdBrlRate > 0) && transactions.some(t => t?.date?.slice(0, 7) === month &&
       t.currency === "BRL" && (t.side === "buy" || t.assetClass === "Bank Bonds") &&
