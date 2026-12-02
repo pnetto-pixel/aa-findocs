@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## Utilização do saldo da quinzena (v1.30.3)
+
+No Dynamic sem Cash, a penalidade marginal por dólar restante acima de 5% do orçamento passa de 3 para 5 (1 + 4). Assim, uma compra admissível pode compensar o custo marginal combinado de classe e ativo (3 + 1). Abaixo desse limiar o peso continua 1. Permanecem os tetos de desvio, as exclusões e a restrição de erro agregado. A utilização de 95% é uma preferência, sujeita a esses limites. O Info do Dynamic mostra o orçamento utilizado como entrada e o saldo não investido.
+
 ## Renda registrada em Contributions
 
 Na v1.30.2, Contributions soma dividendos e juros registrados em Transactions pela data de crédito do mês anterior e desconta o imposto retido. Histórico carregado sem lançamentos vale zero. Uma alteração no total em relação ao plano salvo gera aviso ao salvar o novo cálculo. Estimativas externas permanecem na aba Dividends.

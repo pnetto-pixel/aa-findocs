@@ -4,6 +4,9 @@ import { dollarsToBudgetCents } from "./rebalanceBudget.js";
 export const OPTIMIZER_RULES = Object.freeze({
   classWeight: 3, holdingWeight: 1, shortfallWeight: 0.5, shortfallBreaks: Object.freeze([1 / 3, 2 / 3]),
   residualWeight: 1, excessResidualWeight: 2, residualFraction: 0.05, orderPenaltyBp: 1,
+  // Without a Cash tracking term, leaving a large balance must cost more than
+  // the combined marginal class and holding penalties (3 + 1).
+  contributionExcessResidualWeight: 4,
   holdingOvershootBp: 50, holdingOvershootBudgetFraction: 0.25,
   classOvershootBp: 25, classOvershootBudgetFraction: 0.15,
   refillOrders: 4, evaluationsPerPass: 6000, scoreTolerance: 1e-7,
@@ -78,8 +81,9 @@ export function buildDynamicModel(allocation, settings) {
   const baseTracking = classWeight * startClass + holdingWeight * startHolding;
   const shortfall = (h, spend) => rules.shortfallBreaks.reduce((sum, part) =>
     sum + rules.shortfallWeight * Math.max(0, h.gap * (1 - part) - spend), 0);
+  const excessWeight = fundingSource ? rules.excessResidualWeight : rules.contributionExcessResidualWeight;
   const residual = amount => rules.residualWeight * amount +
-    rules.excessResidualWeight * Math.max(0, amount - rules.residualFraction * budget);
+    excessWeight * Math.max(0, amount - rules.residualFraction * budget);
   const startShortfall = candidates.reduce((sum, h) => sum + shortfall(h, 0), 0);
   const start = { score: baseTracking + startShortfall + residual(budget), tracking: baseTracking,
     classError: startClass, holdingError: startHolding, orders: 0, spent: 0 };
@@ -245,5 +249,12 @@ export function optimizeDynamic(model, { refill = true } = {}) {
     const cost = qty * h.unit;
     orders.push({ holding: h.holding, deltaShares: h.isValue ? null : qty, deltaDollars: cost / 100 });
   }
-  return { ...winner, orders, evaluations, limited };
+  // An upper bound, not a promise that a whole-share basket exists.
+  const capacityByClass = new Map();
+  for (const h of model.candidates) {
+    const capacity = (capacityByClass.get(h.classId) || 0) + h.max * h.unit;
+    capacityByClass.set(h.classId, Math.min(model.classLimit.get(h.classId), capacity));
+  }
+  const purchaseCeiling = Math.min(model.budget, [...capacityByClass.values()].reduce((sum, n) => sum + n, 0));
+  return { ...winner, orders, purchaseCeiling, evaluations, limited };
 }
