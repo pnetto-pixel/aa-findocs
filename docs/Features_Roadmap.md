@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Dynamic Ex-DELL por delta (v1.31.0):** prioriza o maior déficit elegível e depois o menor excesso projetado, com teto de US$ 2.000 por ativo na sugestão.
+
 - **Dynamic Ex-DELL (v1.30.6):** compara trocas de cotas entre ordens para reduzir os desvios finais mantendo o uso do orçamento.
 
 - **Dynamic Ex-DELL (v1.30.5):** compara cestas com menos concentração acima dos alvos e mostra peso projetado e alvo ao tocar no ticker.

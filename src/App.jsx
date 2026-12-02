@@ -2,7 +2,7 @@ import InfoHelp from "./InfoHelp.jsx";
 import { PreferenceStatus, PurchaseExclusions } from "./RebalanceControls.jsx";
 import { allocationByHolding, exDellAllocation, groupExDellAllocation, holdingsForAllocationScope, rebalanceExclusionOptions, tickerKey, withoutAllocationCash } from "./lib/holdingsAllocation.js";
 import { PER_ASSET_TARGET, standardRebalance } from "./lib/standardRebalance.js";
-import { suggestContributionPurchases } from "./lib/dynamicRebalance.js";
+import { suggestContributionPurchases } from "./lib/rankedRebalance.js";
 import { dollarsToBudgetCents } from "./lib/rebalanceBudget.js";
 import { contributionBudgetForDate } from "./lib/contributionCapacity.js";
 import { useContributionDate, useContributionSnapshot, useHoldingsPreferences } from "./lib/useRebalanceData.js";
@@ -4710,13 +4710,13 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     <ToggleButton label="Dynamic Ex-DELL" active={isDynamic} disabled={settings.phase !== "ready"}
                       onClick={() => { if (!isDynamic) settings.save({ strategy: "dynamic" }); }} />
                     {isDynamic && <InfoHelp title="Dynamic Ex-DELL">
-                      Suggestions use the current contribution leftover as the spending limit. DELL and Cash are left out of the allocation calculation.
+                      Each ticker can receive up to $2,000 in this suggestion. Each purchase goes to the most underweight eligible position. Once none can accept another unit, the next purchase goes to the position with the smallest projected excess after buying. The ranking uses the invested Ex-DELL portfolio and the period contribution.
                       {dynamicResult && <>
                         <p>Period budget: {maskMoney(budgetCents / 100, valuesHidden)}<br />
                           Unused: {maskMoney((budgetCents - dynamicResult.spent) / 100, valuesHidden)}</p>
                         {dynamicResult.relaxationLevel > 0 && <p>Allocation limits were widened to use more of this period’s budget.</p>}
                         {dynamicResult.purchaseCeiling < budgetCents
-                          ? <>Eligible positions and class limits allow at most {maskMoney(dynamicResult.purchaseCeiling / 100, valuesHidden)} in purchases.</>
+                          ? <>Purchase and allocation limits allow at most {maskMoney(dynamicResult.purchaseCeiling / 100, valuesHidden)} in purchases.</>
                           : "Whole shares, minimum purchases and allocation limits can leave part of the budget unused."}
                       </>}
                     </InfoHelp>}
@@ -4752,7 +4752,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                       background: T.cardElev, borderRadius: 2, padding: "12px 14px", color: T.textDim, fontSize: 12,
                     }}>
                       {isDynamic
-                        ? dynamicError || "No eligible purchase improves the allocation within this budget."
+                        ? dynamicError || "No eligible purchase fits the remaining budget and allocation limits."
                         : displayTotal == null ? "Ex-DELL allocation is unavailable while a value or exchange rate is missing."
                           : "Nothing to buy — you're at or above target on every holding."}
                     </div>
