@@ -10,6 +10,7 @@ export const OPTIMIZER_RULES = Object.freeze({
   holdingOvershootBp: 50, holdingOvershootBudgetFraction: 0.25,
   classOvershootBp: 25, classOvershootBudgetFraction: 0.15,
   adaptiveLevels: 4, adaptiveExtraBp: 50, adaptiveExtraBudgetFraction: 0.30,
+  swapRounds: 4, swapEvaluations: 2000, swapBlockSizes: Object.freeze([1, 2, 3]),
   concentrationTrials: 4, concentrationBudgetTolerance: 0.005,
   refillOrders: 4, evaluationsPerPass: 6000, scoreTolerance: 1e-7,
 });
@@ -245,6 +246,18 @@ export function optimizeDynamic(model, { refill = true } = {}) {
     const valid = evaluateDynamicBasket(model, alternative.units);
     if (valid && compareBaskets(valid, winner) < 0) winner = { ...alternative, ...valid };
   }
+  const orders = basketOrders(model, winner);
+  // An upper bound, not a promise that a whole-share basket exists.
+  const capacityByClass = new Map();
+  for (const h of model.candidates) {
+    const capacity = (capacityByClass.get(h.classId) || 0) + h.max * h.unit;
+    capacityByClass.set(h.classId, Math.min(model.classLimit.get(h.classId), capacity));
+  }
+  const purchaseCeiling = Math.min(model.budget, [...capacityByClass.values()].reduce((sum, n) => sum + n, 0));
+  return { ...winner, orders, purchaseCeiling, evaluations, limited };
+}
+
+function basketOrders(model, winner) {
   const orders = [];
   for (let i = 0; i < winner.units.length; i++) {
     const qty = winner.units[i];
@@ -259,14 +272,83 @@ export function optimizeDynamic(model, { refill = true } = {}) {
     }
     orders.push(order);
   }
-  // An upper bound, not a promise that a whole-share basket exists.
-  const capacityByClass = new Map();
-  for (const h of model.candidates) {
-    const capacity = (capacityByClass.get(h.classId) || 0) + h.max * h.unit;
-    capacityByClass.set(h.classId, Math.min(model.classLimit.get(h.classId), capacity));
+  return orders;
+}
+
+// Use actual deployment as the denominator for both the class guard and
+// squared holding gaps. Squaring makes a dollar moved toward a larger gap
+// more valuable even when total absolute error ties.
+function projectedErrors(model, units, spent) {
+  const total = model.denom - model.budget + spent;
+  const classGaps = new Map();
+  const costs = new Map();
+  model.candidates.forEach((h, i) => costs.set(h.row, units[i] * h.unit));
+  let squared = 0;
+  let peak = 0;
+  for (const [i, row] of model.rows.entries()) {
+    const gap = (row.value * 100 + (costs.get(i) || 0)) / total - row.target;
+    const gapBp = 10000 * gap;
+    squared += gapBp * gapBp;
+    if (costs.get(i) > 0) peak = Math.max(peak, gapBp);
+    classGaps.set(row.classId, (classGaps.get(row.classId) || 0) + gapBp);
   }
-  const purchaseCeiling = Math.min(model.budget, [...capacityByClass.values()].reduce((sum, n) => sum + n, 0));
-  return { ...winner, orders, purchaseCeiling, evaluations, limited };
+  return { squared, peak, classes: [...classGaps.values()].reduce((sum, gap) => sum + Math.abs(gap), 0) };
+}
+
+// Examine both integer neighbors of an equal-cost exchange. Starting the
+// block on either side also covers several cheap shares for one dear share.
+function exchangeSizes(donor, receiver, available) {
+  const pairs = new Map();
+  function add(remove, buy) {
+    if (remove > 0 && remove <= available && buy > 0) pairs.set(remove + ":" + buy, [remove, buy]);
+  }
+  for (const n of OPTIMIZER_RULES.swapBlockSizes) {
+    const buys = n * donor.unit / receiver.unit;
+    add(n, Math.floor(buys));
+    add(n, Math.ceil(buys));
+    const removals = n * receiver.unit / donor.unit;
+    add(Math.floor(removals), n);
+    add(Math.ceil(removals), n);
+  }
+  return pairs.values();
+}
+
+function refineShareExchanges(model, initial) {
+  const rules = OPTIMIZER_RULES;
+  let plan = initial;
+  let evaluations = 0;
+  let errors = projectedErrors(model, plan.units, plan.spent);
+  for (let round = 0; round < rules.swapRounds && evaluations < rules.swapEvaluations; round++) {
+    let best = null;
+    search: for (const [i, donor] of model.candidates.entries()) {
+      if (!plan.units[i] || donor.isValue) continue;
+      for (const [j, receiver] of model.candidates.entries()) {
+        if (i === j || receiver.isValue || plan.units[j] >= receiver.max) continue;
+        for (const [remove, buy] of exchangeSizes(donor, receiver, plan.units[i])) {
+          if (evaluations >= rules.swapEvaluations) break search;
+          evaluations++;
+          const spent = plan.spent + buy * receiver.unit - remove * donor.unit;
+          if (spent < initial.spent || spent > model.budget || plan.units[j] + buy > receiver.max) continue;
+          const units = [...plan.units];
+          units[i] -= remove;
+          units[j] += buy;
+          const state = evaluateDynamicBasket(model, units);
+          if (!state) continue;
+          const next = projectedErrors(model, units, spent);
+          if (next.classes > errors.classes + eps || next.peak > errors.peak + eps || next.squared >= errors.squared - eps) continue;
+          if (!best || next.squared < best.errors.squared - eps ||
+              (Math.abs(next.squared - best.errors.squared) <= eps && compareBaskets(state, best.state) < 0)) {
+            best = { units, state, errors: next };
+          }
+        }
+      }
+    }
+    if (!best) break;
+    plan = { ...plan, ...best.state, units: best.units };
+    errors = best.errors;
+  }
+  return { ...plan, orders: basketOrders(model, plan), evaluations: evaluations + initial.evaluations,
+    limited: initial.limited || evaluations === rules.swapEvaluations };
 }
 
 // Try the original limits first. Stop at the first tested allowance that
@@ -315,5 +397,7 @@ export function suggestContributionPurchases(allocation, settings) {
       break;
     }
   }
-  return { ...best, evaluations, limited, purchaseCeiling };
+  const selected = { ...best, evaluations, limited, purchaseCeiling };
+  return selected.spent && winningModel.candidates.length > 1
+    ? refineShareExchanges(winningModel, selected) : selected;
 }

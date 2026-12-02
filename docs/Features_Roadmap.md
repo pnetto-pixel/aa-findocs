@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Dynamic Ex-DELL (v1.30.6):** compara trocas de cotas entre ordens para reduzir os desvios finais mantendo o uso do orçamento.
+
 - **Dynamic Ex-DELL (v1.30.5):** compara cestas com menos concentração acima dos alvos e mostra peso projetado e alvo ao tocar no ticker.
 
 - **Dynamic Ex-DELL (v1.30.4):** tolerância de alocação progressiva e limitada quando o plano inicial usa menos de 95% do saldo da quinzena.
