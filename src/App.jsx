@@ -2,7 +2,7 @@ import InfoHelp from "./InfoHelp.jsx";
 import { PreferenceStatus, PurchaseExclusions } from "./RebalanceControls.jsx";
 import { allocationByHolding, exDellAllocation, groupExDellAllocation, holdingsForAllocationScope, rebalanceExclusionOptions, tickerKey, withoutAllocationCash } from "./lib/holdingsAllocation.js";
 import { PER_ASSET_TARGET, standardRebalance } from "./lib/standardRebalance.js";
-import { buildDynamicModel, optimizeDynamic } from "./lib/dynamicRebalance.js";
+import { suggestContributionPurchases } from "./lib/dynamicRebalance.js";
 import { dollarsToBudgetCents } from "./lib/rebalanceBudget.js";
 import { contributionBudgetForDate } from "./lib/contributionCapacity.js";
 import { useContributionDate, useContributionSnapshot, useHoldingsPreferences } from "./lib/useRebalanceData.js";
@@ -3032,11 +3032,10 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     : null;
   const dynamicResult = useMemo(() => {
     if (!dynamicOpen || settings.phase !== "ready" || dynamicError || !budgetCents) return null;
-    const model = buildDynamicModel(investedExDell, {
+    return suggestContributionPurchases(investedExDell, {
       budgetCents, excludeTickers: preferences.excludeTickers,
       excludeClasses: preferences.excludeClasses, warnings: washProtection ? washWarnings : {},
     });
-    return model ? optimizeDynamic(model) : null;
   }, [dynamicOpen, settings.phase, dynamicError, investedExDell, budgetCents, preferences.excludeTickers,
     preferences.excludeClasses, washProtection, washWarnings]);
   const isDynamic = strategy === "dynamic";
@@ -4715,6 +4714,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                       {dynamicResult && <>
                         <p>Period budget: {maskMoney(budgetCents / 100, valuesHidden)}<br />
                           Unused: {maskMoney((budgetCents - dynamicResult.spent) / 100, valuesHidden)}</p>
+                        {dynamicResult.relaxationLevel > 0 && <p>Allocation limits were widened to use more of this period’s budget.</p>}
                         {dynamicResult.purchaseCeiling < budgetCents
                           ? <>Eligible positions and class limits allow at most {maskMoney(dynamicResult.purchaseCeiling / 100, valuesHidden)} in purchases.</>
                           : "Whole shares, minimum purchases and allocation limits can leave part of the budget unused."}

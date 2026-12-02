@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Dynamic Ex-DELL (v1.30.4):** tolerância de alocação progressiva e limitada quando o plano inicial usa menos de 95% do saldo da quinzena.
+
 - **Dynamic Ex-DELL (v1.30.3):** maior peso para o saldo não investido da quinzena. Orçamento e sobra disponíveis no Info.
 
 - Na v1.30.2, Contributions soma dividendos e juros registrados em Transactions pela data de crédito do mês anterior e desconta o imposto retido. Histórico carregado sem lançamentos vale zero. Uma alteração no total em relação ao plano salvo gera aviso ao salvar o novo cálculo. Estimativas externas permanecem na aba Dividends.

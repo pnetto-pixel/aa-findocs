@@ -9,6 +9,7 @@ export const OPTIMIZER_RULES = Object.freeze({
   contributionExcessResidualWeight: 4,
   holdingOvershootBp: 50, holdingOvershootBudgetFraction: 0.25,
   classOvershootBp: 25, classOvershootBudgetFraction: 0.15,
+  adaptiveLevels: 4, adaptiveExtraBp: 50, adaptiveExtraBudgetFraction: 0.30,
   refillOrders: 4, evaluationsPerPass: 6000, scoreTolerance: 1e-7,
 });
 
@@ -24,7 +25,7 @@ export function projectFunding(total, cash, budgetCents, fundingSource, spentCen
 
 // A pure model in cents. Score comparisons use the dollar-equivalent of basis
 // points (one basis point is D/10,000 cents); order costs remain exact cents.
-export function buildDynamicModel(allocation, settings) {
+export function buildDynamicModel(allocation, settings, relaxationLevel = 0) {
   const rules = OPTIMIZER_RULES;
   const { budgetCents: budget, fundingSource, cashAccountId, excludeTickers = [], excludeClasses = [], warnings = {} } = settings;
   if (!fundingSource) allocation = withoutAllocationCash(allocation);
@@ -43,6 +44,8 @@ export function buildDynamicModel(allocation, settings) {
   if (!(funding.total > 0) || !Number.isFinite(funding.total)) return null;
   const denom = funding.total * 100;
   const bp = denom / 10000;
+  const extraAllowance = fundingSource ? 0 : Math.min(rules.adaptiveExtraBp * bp,
+    rules.adaptiveExtraBudgetFraction * budget) * relaxationLevel / rules.adaptiveLevels;
   const groups = new Map();
   const cashGroup = fundingSource ? { key: "cash", label: "Cash", gap: -(funding.cash - cash) * 100 } : null;
   if (cashGroup) groups.set("cash", cashGroup);
@@ -56,7 +59,7 @@ export function buildDynamicModel(allocation, settings) {
   });
   const classes = [...groups.values()].sort((a, b) => compareKey(a.key, b.key));
   const classLimit = new Map(classes.map(c => [c.key, Math.floor(Math.max(0, c.gap) +
-    Math.min(rules.classOvershootBp * bp, rules.classOvershootBudgetFraction * budget) + eps)]));
+    Math.min(rules.classOvershootBp * bp, rules.classOvershootBudgetFraction * budget) + extraAllowance + eps)]));
   const candidates = [];
   for (let i = 0; i < rows.length; i++) {
     const h = rows[i];
@@ -69,7 +72,7 @@ export function buildDynamicModel(allocation, settings) {
     const unit = isValue ? (denomination > 0 ? ceilCents(denomination) : 1) : ceilCents(h.sharePrice);
     if (!Number.isSafeInteger(unit) || unit <= 0) continue;
     const min = isValue && minAmount > 0 ? Math.max(1, Math.ceil(ceilCents(minAmount) / unit)) : 1;
-    const over = isValue ? 0 : Math.min(rules.holdingOvershootBp * bp, rules.holdingOvershootBudgetFraction * budget);
+    const over = isValue ? 0 : Math.min(rules.holdingOvershootBp * bp, rules.holdingOvershootBudgetFraction * budget) + extraAllowance;
     const max = Math.floor((Math.min(h.gap + over, classLimit.get(h.classId), budget) + eps) / unit);
     if (Number.isSafeInteger(min) && max >= min) candidates.push({ ...h, row: i, isValue, unit, min, max });
   }
@@ -257,4 +260,26 @@ export function optimizeDynamic(model, { refill = true } = {}) {
   }
   const purchaseCeiling = Math.min(model.budget, [...capacityByClass.values()].reduce((sum, n) => sum + n, 0));
   return { ...winner, orders, purchaseCeiling, evaluations, limited };
+}
+
+// Try the original limits first. Stop at the first tested allowance that
+// reaches the utilization goal; if none does, retain the best feasible spend.
+export function suggestContributionPurchases(allocation, settings) {
+  const rules = OPTIMIZER_RULES;
+  const target = Math.ceil(settings.budgetCents * (1 - rules.residualFraction) - eps);
+  let best;
+  let evaluations = 0;
+  let limited = false;
+  let purchaseCeiling = 0;
+  for (let level = 0; level <= rules.adaptiveLevels; level++) {
+    const model = buildDynamicModel(allocation, settings, level);
+    if (!model) return null;
+    const plan = optimizeDynamic(model);
+    evaluations += plan.evaluations;
+    limited ||= plan.limited;
+    purchaseCeiling = Math.max(purchaseCeiling, plan.purchaseCeiling);
+    if (!best || plan.spent > best.spent) best = { ...plan, relaxationLevel: level };
+    if (best.spent >= target) break;
+  }
+  return { ...best, evaluations, limited, purchaseCeiling };
 }

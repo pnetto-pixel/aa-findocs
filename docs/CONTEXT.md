@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## Segunda tentativa do Dynamic (v1.30.4)
+
+Se a cesta original investir menos de 95% do saldo, o Dynamic testa até quatro incrementos iguais na tolerância por classe e por ativo elegível com cotação. A folga adicional máxima por limite é o menor entre 0,50% da carteira investida Ex-DELL após o aporte e 30% do orçamento da quinzena. A busca para no primeiro nível testado que alcança 95%. Se nenhum alcançar, prevalece o maior gasto encontrado, com preferência pelo menor nível em empate. A busca é heurística. Mantém o limite de erro agregado inicial, as exclusões, a proteção de wash sale e as denominações e limites individuais da renda fixa por valor.
+
 ## Utilização do saldo da quinzena (v1.30.3)
 
 No Dynamic sem Cash, a penalidade marginal por dólar restante acima de 5% do orçamento passa de 3 para 5 (1 + 4). Assim, uma compra admissível pode compensar o custo marginal combinado de classe e ativo (3 + 1). Abaixo desse limiar o peso continua 1. Permanecem os tetos de desvio, as exclusões e a restrição de erro agregado. A utilização de 95% é uma preferência, sujeita a esses limites. O Info do Dynamic mostra o orçamento utilizado como entrada e o saldo não investido.
