@@ -1,5 +1,13 @@
 # CONTEXT.md — aa-findocs
 
+## Cobertura de dividendos do plano mensal (v1.30.1)
+
+Contributions avalia a cobertura do mês anterior em vez do cache global
+de datas de pagamento. Eventos posteriores ao período não bloqueiam o plano.
+Datas desconhecidas que podem afetar o mês e falhas em dados relevantes
+mantêm Provisional, com tickers no Info. O rebalance continua aguardando
+um plano completo. O cache da resposta inclui a data local do cliente.
+
 ## Vendas DELL do mês anterior em Contributions (v1.30.0)
 
 A partir de dezembro de 2026, `DELL sale (last month)` mostra a soma automática

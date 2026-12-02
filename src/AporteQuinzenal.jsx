@@ -598,6 +598,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
   const [txLoading, setTxLoading] = useState(true);
   const [txError, setTxError] = useState(null);
   const [divLastMonth, setDivLastMonth] = useState(null);
+  const [pendingDividendTickers, setPendingDividendTickers] = useState([]);
   const [divPlanComplete, setDivPlanComplete] = useState(null);
 
   const [groupBy, setGroupBy] = useState("Month");
@@ -698,7 +699,12 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
             .filter((e) => e && (e.kind === "interest" || !e.kind) && e.date && e.date.startsWith(prefix) && Number(e.amount) > 0)
             .reduce((sum, e) => sum + Number(e.amount), 0);
           setDivLastMonth(apiTotal + bondTotal);
-          if (authoritative) setDivPlanComplete(data.meta?.payDatesWarm !== false);
+          if (authoritative) {
+            const coverage = data.meta?.previousMonthCoverage;
+            const matchesMonth = coverage?.month === prefix.slice(0, 7);
+            setPendingDividendTickers(matchesMonth && Array.isArray(coverage.pendingTickers) ? coverage.pendingTickers : []);
+            setDivPlanComplete(matchesMonth && coverage.complete === true);
+          }
         };
         const { cached, fresh } = fetchDividendsCached({
           auth,
@@ -935,6 +941,8 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
                   <InfoHelp title="Dividends source">
                     Received dividends from the previous month, from the Dividends tab.
                     {divPlanComplete === false && " The amount uses the available payment data and may change after refresh."}
+                    {divPlanComplete === false && pendingDividendTickers.length > 0 &&
+                      ` Pending payment data: ${pendingDividendTickers.join(", ")}.`}
                   </InfoHelp>
                 </div>
               )}

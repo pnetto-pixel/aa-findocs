@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Cobertura mensal de dividendos (v1.30.1):** Contributions avalia pendências do mês anterior sem depender do cache global. O Info mostra quais tickers ainda podem afetar o total.
+
 - **DELL em Contributions (v1.30.0):** a partir de dezembro de 2026, soma automaticamente o valor bruto das vendas registradas em Transactions no mês calendário anterior. O histórico preserva a transição manual de novembro.
 
 - **Legenda Ex-DELL (v1.29.4):** usa nomes e tickers e omite ativos e classes com saldo zero e sem meta.

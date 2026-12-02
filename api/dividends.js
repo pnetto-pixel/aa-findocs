@@ -74,7 +74,7 @@ import { authenticate } from '../lib/auth.js';
 // v4: future-pay-date dividends now excluded (was: included as received income).
 // v3: pay dates now sourced from Polygon (was Nasdaq in v2, ex-date in v1).
 // v13: reconcile equal broker/API payments across month-boundary posting dates.
-const CACHE_VERSION = 'v13';
+const CACHE_VERSION = 'v14';
 const TIMEOUT_MS = 12000;
 // Max day gap when matching a Yahoo ex-date to a Polygon row's ex-date (sources can differ ±1d).
 const EX_DATE_MATCH_TOLERANCE_DAYS = 5;
@@ -168,7 +168,9 @@ async function fetchYahooDividends(ticker) {
     });
     if (!r.ok) return null;
     const data = await r.json();
-    const divs = data?.chart?.result?.[0]?.events?.dividends || {};
+    const chart = data?.chart?.result?.[0];
+    if (!chart || data.chart.error) return null;
+    const divs = chart.events?.dividends || {};
     const entries = Object.values(divs);
     if (!entries.length) return [];
     return entries
@@ -365,6 +367,26 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'transactions array required' });
   }
 
+  // "Today" for the future-pay-date guard below MUST be the caller's LOCAL calendar
+  // day, not the server's UTC clock — Vercel functions run in UTC, which rolls over
+  // hours before local midnight for negative-offset timezones (US Central, Brazil,
+  // etc). Without this, a dividend paid "tomorrow" locally can already read as
+  // "today" server-side and get included as received hours early. The client sends
+  // its own localTodayISO(); fall back to server UTC only for callers that don't
+  // (e.g. any future non-browser caller of this endpoint).
+  const todayISO = /^\d{4}-(?:0[1-9]|1[0-2])-\d{2}$/.test(body.todayISO)
+    ? body.todayISO
+    : new Date().toISOString().slice(0, 10);
+  const monthStart = todayISO.slice(0, 7) + '-01';
+  const previousMonthEnd = new Date(Date.parse(monthStart + 'T00:00:00Z') - MS_PER_DAY).toISOString().slice(0, 10);
+  const previousMonth = previousMonthEnd.slice(0, 7);
+  const pendingPreviousMonth = new Set();
+  const previousMonthCoverage = () => ({
+    month: previousMonth,
+    complete: pendingPreviousMonth.size === 0,
+    pendingTickers: [...pendingPreviousMonth].sort(),
+  });
+
   const transactions = body.transactions;
 
   // Fidelity-imported stock dividend events: exact amounts, no API fetch needed.
@@ -412,7 +434,7 @@ export default async function handler(req, res) {
   const txHashInput = relevant
     .map((tx) => `${tx.id}|${tx.date}|${tx.side}|${tx.ticker}|${tx.qty}`)
     .join(';') + (fdHash ? `:fd:${fdHash}` : '');
-  const txsHash = simpleHash(txHashInput);
+  const txsHash = simpleHash(todayISO + ":" + txHashInput);
   const key = cacheKey(auth, txsHash);
 
   if (key) {
@@ -427,7 +449,7 @@ export default async function handler(req, res) {
   const tickers = [...new Set(relevant.map((tx) => tx.ticker))];
 
   if (!tickers.length && !fidelityDivEvents.length && !fidelityTaxEvents.length) {
-    return res.status(200).json({ events: [], foreignTax: [], meta: { tickers: 0, eventsFound: 0 } });
+    return res.status(200).json({ events: [], foreignTax: [], meta: { tickers: 0, eventsFound: 0, previousMonthCoverage: previousMonthCoverage() } });
   }
 
   // Yahoo (primary, keyless) → ex-dates + amounts.
@@ -455,16 +477,6 @@ export default async function handler(req, res) {
   let payDatesResolvedViaFinnhub = 0;
   let futureSkipped = 0;
   let payDateUncertainSkipped = 0;
-  // "Today" for the future-pay-date guard below MUST be the caller's LOCAL calendar
-  // day, not the server's UTC clock — Vercel functions run in UTC, which rolls over
-  // hours before local midnight for negative-offset timezones (US Central, Brazil,
-  // etc). Without this, a dividend paid "tomorrow" locally can already read as
-  // "today" server-side and get included as received hours early. The client sends
-  // its own localTodayISO(); fall back to server UTC only for callers that don't
-  // (e.g. any future non-browser caller of this endpoint).
-  const todayISO = /^\d{4}-\d{2}-\d{2}$/.test(body.todayISO)
-    ? body.todayISO
-    : new Date().toISOString().slice(0, 10);
   // Lazy, per-ticker Finnhub pay-date rows — only fetched (and cached) for tickers whose
   // first event doesn't resolve a pay date via Polygon/Finnhub's own payDate field.
   const finnhubPayRowsByTicker = new Map(); // ticker -> rows[]|null, populated on demand
@@ -515,11 +527,23 @@ export default async function handler(req, res) {
     });
   }
 
+  const heldBeforeCutoff = new Set(relevant
+    .filter(tx => tx.side === 'buy' && Number(tx.qty) > 0 && tx.date <= previousMonthEnd)
+    .map(tx => tx.ticker));
+  const flagPreviousMonth = ticker => {
+    // The broker import already supplies the authoritative ticker/month
+    // amount under the same rule used to de-duplicate estimated payments.
+    if (!fidelityCoveredMonths.has(`${ticker}|${previousMonth}`)) pendingPreviousMonth.add(ticker);
+  };
+
   // Cash that hasn't landed yet isn't received income. Yahoo lists recently-declared
   // dividends whose ex-date has already passed (so qtyAtDate > 0 and we'd build an event)
   // but whose pay date is still in the future — those must not show in history/KPIs.
   for (const { ticker, divs } of divsByTicker) {
-    if (!Array.isArray(divs)) continue;
+    if (!Array.isArray(divs)) {
+      if (heldBeforeCutoff.has(ticker)) flagPreviousMonth(ticker);
+      continue;
+    }
     const assetClass = relevant.find((tx) => tx.ticker === ticker)?.assetClass || 'Stocks';
     const payRows = rowsByTicker.get(ticker); // rows[] | null (not warmed yet)
     for (const { date: exDate, amount, payDate: divPayDate } of divs) {
@@ -569,6 +593,9 @@ export default async function handler(req, res) {
       // them entirely rather than show an uncertain date.
       if (payDateUncertain) {
         payDateUncertainSkipped++;
+        // Payment cannot predate the ex-date. Earlier unresolved payouts
+        // may still land in the previous month, so keep them provisional.
+        if (exDate <= previousMonthEnd) flagPreviousMonth(ticker);
         continue;
       }
       // De-dupe against Fidelity: if an exact Fidelity dividend already covers this
@@ -609,6 +636,7 @@ export default async function handler(req, res) {
       futureSkipped,
       payDateUncertainSkipped,
       payDatesWarm: allWarm,
+      previousMonthCoverage: previousMonthCoverage(),
       payDatesSource: process.env.POLYGON_API_KEY ? 'polygon' : 'none',
     },
   };
@@ -620,7 +648,7 @@ export default async function handler(req, res) {
   // until-market-close TTL; partial results get a short TTL so the next request still
   // warms a few more cold tickers instead of being stuck stale.
   if (key) {
-    const ttl = allWarm ? secondsUntilNextMarketClose() : PARTIAL_CACHE_TTL_SECONDS;
+    const ttl = allWarm && pendingPreviousMonth.size === 0 ? secondsUntilNextMarketClose() : PARTIAL_CACHE_TTL_SECONDS;
     await redis.set(key, JSON.stringify(result), 'EX', ttl).catch(() => {});
   }
 
