@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildDynamicModel, evaluateDynamicBasket, optimizeDynamic, OPTIMIZER_RULES, projectFunding } from "../src/lib/dynamicRebalance.js";
+import { suggestContributionPurchases, buildDynamicModel, evaluateDynamicBasket, optimizeDynamic, OPTIMIZER_RULES, projectFunding } from "../src/lib/dynamicRebalance.js";
 import { allocationByHolding, exDellAllocation, groupExDellAllocation, holdingsForAllocationScope, rebalanceExclusionOptions, withoutAllocationCash } from "../src/lib/holdingsAllocation.js";
 import { standardRebalance } from "../src/lib/standardRebalance.js";
 import { washSaleWarnings } from "../src/lib/taxHarvest.js";
@@ -343,4 +343,43 @@ test("the purchase ceiling reflects exclusions and whole shares when the budget 
   const result = optimizeDynamic(modelFor(out));
   assert.equal(result.purchaseCeiling, 150000);
   assert.ok(result.spent <= result.purchaseCeiling);
+});
+
+test("adaptive contribution uses the smallest tested allowance reaching 95%", () => {
+  const data = fixture({ D: 500000, budget: 6460.68, assets: [["A", "Stocks", 3650, 50]] });
+  delete data.settings.fundingSource;
+  const allocation = exDellAllocation(data.holdings);
+  const initial = optimizeDynamic(buildDynamicModel(allocation, data.settings));
+  const result = suggestContributionPurchases(allocation, data.settings);
+  assert.equal(initial.spent, 460000);
+  assert.ok(result.spent >= 0.95 * data.settings.budgetCents && result.spent <= data.settings.budgetCents);
+  const model = buildDynamicModel(allocation, data.settings, result.relaxationLevel);
+  assert.ok(evaluateDynamicBasket(model, result.units));
+  assert.ok(result.orders.every(order => order.holding.ticker === "A" && Number.isInteger(order.deltaShares)));
+  for (let level = 0; level < result.relaxationLevel; level++) {
+    assert.ok(optimizeDynamic(buildDynamicModel(allocation, data.settings, level)).spent < 0.95 * model.budget);
+  }
+  assert.deepEqual(result, suggestContributionPurchases(exDellAllocation([...data.holdings].reverse()), data.settings));
+  const blocked = suggestContributionPurchases(allocation, { ...data.settings, warnings: { A: true } });
+  assert.equal(blocked.purchaseCeiling, 0);
+  assert.equal(blocked.spent, 0);
+});
+
+test("adaptive contribution preserves an already sufficient strict basket", () => {
+  const data = fixture({ budget: 2000, assets: [["A", "Stocks", 2000, 100]] });
+  delete data.settings.fundingSource;
+  const model = modelFor(data);
+  const plan = suggestContributionPurchases(exDellAllocation(data.holdings), data.settings);
+  assert.deepEqual(plan, { ...optimizeDynamic(model), relaxationLevel: 0 });
+});
+
+test("adaptive ceiling still binds when the eligible class cannot absorb the period budget", () => {
+  const data = fixture({ D: 500000, budget: 6460.68, assets: [["A", "Stocks", 900, 50]] });
+  delete data.settings.fundingSource;
+  const plan = suggestContributionPurchases(exDellAllocation(data.holdings), data.settings);
+  const maxAllowed = 90000 + Math.floor((0.15 + 0.30) * data.settings.budgetCents);
+  assert.ok(plan.spent > 0 && plan.spent <= maxAllowed);
+  assert.ok(plan.spent <= plan.purchaseCeiling && plan.purchaseCeiling <= maxAllowed);
+  assert.ok(plan.evaluations <= (1 + OPTIMIZER_RULES.adaptiveLevels) *
+    (1 + OPTIMIZER_RULES.refillOrders) * OPTIMIZER_RULES.evaluationsPerPass);
 });
