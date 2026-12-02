@@ -383,3 +383,28 @@ test("adaptive ceiling still binds when the eligible class cannot absorb the per
   assert.ok(plan.evaluations <= (1 + OPTIMIZER_RULES.adaptiveLevels) *
     (1 + OPTIMIZER_RULES.refillOrders) * OPTIMIZER_RULES.evaluationsPerPass);
 });
+
+test("redistributes excess above target while preserving contribution use and tracking", () => {
+  const data = fixture({ D: 500000, budget: 6460, assets: [
+    ...["A", "B", "C", "D"].map(ticker => [ticker, "Stocks", 600, 100]),
+    ["LOCK", "Stocks", 4060, 100, true],
+  ] });
+  delete data.settings.fundingSource;
+  const allocation = exDellAllocation(data.holdings);
+  const model = buildDynamicModel(allocation, data.settings);
+  const initial = optimizeDynamic(model);
+  const final = suggestContributionPurchases(allocation, data.settings);
+  assert.equal(final.spent, initial.spent);
+  assert.equal(final.spent, 640000);
+  const maxBuy = plan => Math.max(...plan.orders.map(order => order.deltaDollars));
+  assert.equal(maxBuy(initial), 2200);
+  assert.equal(maxBuy(final), 1800);
+  assert.ok(final.classError <= initial.classError + 1e-7);
+  assert.ok(final.holdingError <= initial.holdingError + 1e-7);
+  for (const order of final.orders) {
+    const row = model.rows.find(r => r.ticker === order.holding.ticker);
+    near(order.projectedWeight, (row.value + order.deltaDollars) / ((model.denom - model.budget + final.spent) / 100));
+    assert.notEqual(row.ticker, "LOCK");
+  }
+  assert.deepEqual(final, suggestContributionPurchases(exDellAllocation([...data.holdings].reverse()), data.settings));
+});

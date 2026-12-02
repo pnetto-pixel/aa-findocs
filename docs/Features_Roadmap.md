@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Dynamic Ex-DELL (v1.30.5):** compara cestas com menos concentração acima dos alvos e mostra peso projetado e alvo ao tocar no ticker.
+
 - **Dynamic Ex-DELL (v1.30.4):** tolerância de alocação progressiva e limitada quando o plano inicial usa menos de 95% do saldo da quinzena.
 
 - **Dynamic Ex-DELL (v1.30.3):** maior peso para o saldo não investido da quinzena. Orçamento e sobra disponíveis no Info.
