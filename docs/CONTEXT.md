@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## Renda registrada em Contributions
+
+Na v1.30.2, Contributions soma dividendos e juros registrados em Transactions pela data de crédito do mês anterior e desconta o imposto retido. Histórico carregado sem lançamentos vale zero. Uma alteração no total em relação ao plano salvo gera aviso ao salvar o novo cálculo. Estimativas externas permanecem na aba Dividends.
+
 ## Cobertura de dividendos do plano mensal (v1.30.1)
 
 Contributions avalia a cobertura do mês anterior em vez do cache global
