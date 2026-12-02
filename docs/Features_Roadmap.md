@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Dynamic Ex-DELL sequencial (v1.32.0):** uma ordem de até US$ 2.000 por ticker seguindo os deltas atuais do AA, inclusive os positivos quando houver saldo.
+
 - **Dynamic Ex-DELL por delta (v1.31.0):** prioriza o maior déficit elegível e depois o menor excesso projetado, com teto de US$ 2.000 por ativo na sugestão.
 
 - **Dynamic Ex-DELL (v1.30.6):** compara trocas de cotas entre ordens para reduzir os desvios finais mantendo o uso do orçamento.

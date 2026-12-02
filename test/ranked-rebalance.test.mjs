@@ -11,22 +11,22 @@ function run(data, options = {}) {
 }
 const buys = plan => Object.fromEntries(plan.orders.map(o => [o.holding.ticker, o.deltaDollars]));
 
-test("reranks after purchases and enforces the cumulative cap", () => {
+test("sizes each order before visiting the next asset", () => {
   const data = fixture({ budget: 4500, D: 500000, assets: [
     ["A","Stocks",4000,250], ["B","Stocks",1200,200], ["C","Stocks",1200,200],
   ] });
   const plan = run(data);
-  assert.deepEqual(buys(plan), { A:2000, B:1200, C:1200 });
+  assert.deepEqual(buys(plan), { A:2000, B:2000, C:400 });
   assert.deepEqual(plan, run({ ...data, holdings:[...data.holdings].reverse() }));
 });
 
-test("overweight fallback ranks by delta after one whole share; expensive shares and exclusions stay blocked", () => {
+test("fallback uses starting delta; expensive shares and exclusions stay blocked", () => {
   const data = fixture({ budget: 2300, D: 500000, assets: [
     ["A","Stocks",4000,100], ["B","Stocks",0,250], ["C","Stocks",-10,100],
     ["HI","Stocks",3000,2100], ["EX","Stocks",2000,50,true],
   ] });
-  assert.deepEqual(buys(run(data)), { A:2000, C:300 });
-  assert.deepEqual(buys(run(data, { warnings:{C:true} })), { A:2000, B:250 });
+  assert.deepEqual(buys(run(data)), { A:2000, B:250 });
+  assert.deepEqual(buys(run(data, { warnings:{B:true} })), { A:2000, C:300 });
   assert.equal(run(data, { excludeClasses:["Stocks"] }).spent, 0);
 });
 
@@ -65,10 +65,33 @@ test("concentration comparison with a $6,460.68 budget and synthetic gaps", () =
   const before = previous(exDellAllocation(data.holdings),settings);
   const after = run(data);
   assert.equal(before.spent,623520);
-  assert.equal(after.spent,643542);
+  assert.equal(after.spent,636742);
   assert.equal(buys(before).KO,2833.2);
-  assert.equal(buys(after).KO,1038.84);
+  assert.equal(buys(after).KO,1416.60);
+  assert.equal(after.orders.length, 4);
   assert.equal(after.orders[0].holding.ticker, "MSFT");
-  const peak = plan => Math.max(...plan.orders.map(o => o.projectedWeight - o.targetWeight));
-  assert.ok(peak(after) < peak(before));
+  assert.deepEqual(after.orders.map(o=>o.holding.ticker), ["MSFT","BLK","JNJ","KO"]);
+});
+
+test("$10K buys four underweights then the smallest positive delta at $2K apiece", () => {
+  const holdings = ["A","B","C","D","E","F"].map((ticker,i) => ({
+    ticker, id:ticker, assetClass:"Stocks", price:100,
+    qty:[150,150,150,150,190,210][i], target:[16,16,16,16,18,18][i],
+  }));
+  const plan = ranked(exDellAllocation(holdings), { budgetCents:1_000_000 });
+  assert.deepEqual(plan.orders.map(o=>[o.holding.ticker,o.deltaShares]), [
+    ["A",20], ["B",20], ["C",20], ["D",20], ["E",20],
+  ]);
+  assert.equal(plan.spent,1_000_000);
+});
+
+test("the ranking uses the current Ex-DELL AA including Cash, independent of the contribution", () => {
+  const holdings = [
+    {ticker:"A", price:100, qty:400, target:45, assetClass:"Stocks"},
+    {ticker:"B", price:100, qty:20, target:5, assetClass:"Stocks"},
+    {ticker:"CASH", type:"manual", manualMode:"value", manualValue:58000, target:50, assetClass:"Cash"},
+  ];
+  // AA gaps: A -5pp, B -3pp. Dropping Cash would reverse their order.
+  const plan = ranked(exDellAllocation(holdings), {budgetCents:200000});
+  assert.deepEqual(buys(plan), {A:2000});
 });
