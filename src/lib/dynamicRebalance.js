@@ -27,7 +27,7 @@ export function projectFunding(total, cash, budgetCents, fundingSource, spentCen
 
 // A pure model in cents. Score comparisons use the dollar-equivalent of basis
 // points (one basis point is D/10,000 cents); order costs remain exact cents.
-export function buildDynamicModel(allocation, settings, relaxationLevel = 0) {
+export function buildDynamicModel(allocation, settings, relaxationLevel = 0, allowPositiveDeltas = false) {
   const rules = OPTIMIZER_RULES;
   const { budgetCents: budget, fundingSource, cashAccountId, excludeTickers = [], excludeClasses = [], warnings = {} } = settings;
   if (!fundingSource) allocation = withoutAllocationCash(allocation);
@@ -60,12 +60,12 @@ export function buildDynamicModel(allocation, settings, relaxationLevel = 0) {
     return { ...row, gap };
   });
   const classes = [...groups.values()].sort((a, b) => compareKey(a.key, b.key));
-  const classLimit = new Map(classes.map(c => [c.key, Math.floor(Math.max(0, c.gap) +
+  const classLimit = new Map(classes.map(c => [c.key, Math.floor((allowPositiveDeltas ? c.gap : Math.max(0, c.gap)) +
     Math.min(rules.classOvershootBp * bp, rules.classOvershootBudgetFraction * budget) + extraAllowance + eps)]));
   const candidates = [];
   for (let i = 0; i < rows.length; i++) {
     const h = rows[i];
-    if (h.cash || h.fxMissing || h.gap <= eps || h.target <= 0 || skipTickers.has(h.ticker) ||
+    if (h.cash || h.fxMissing || (!allowPositiveDeltas && h.gap <= eps) || h.target <= 0 || skipTickers.has(h.ticker) ||
         skipClasses.has(h.classId) || Object.hasOwn(warnings, h.ticker)) continue;
     const isValue = isValueHolding(h.holding);
     if (isValue ? !valueClasses.has(h.classId) : !h.sharePrice || valueClasses.has(h.classId)) continue;

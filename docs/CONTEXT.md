@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## Dynamic por delta (v1.31.0)
+
+A cada sugestão o teto acumulado por ticker é US$ 2.000. O denominador do ranking inclui a carteira investida Ex-DELL e o orçamento da quinzena. Cada lote vai para a posição elegível com o delta mais negativo (peso simulado menos alvo). Se nenhum déficit comportar outro lote, vence o menor excesso após comprar o próximo lote. Empates seguem ticker e ID. A interface mostra o peso final usando o montante efetivamente alocado. A renda fixa por valor respeita mínimo, denominação e déficit. Permanecem os limites de classe/ativo e as quatro tentativas progressivas abaixo de 95%. Cada tentativa tem um teto de 250 mil iterações; passos consecutivos com o mesmo vencedor podem ser agrupados. A estratégia anterior serve como referência nos testes. Na simulação de US$ 6.460,68 com deltas fictícios, o gasto subiu de US$ 6.235,20 para US$ 6.435,42; nos cenários de 40 e 60 posições o gasto caiu de US$ 4.996,46 para US$ 4.989,01 e de US$ 9.997,13 para US$ 9.981,46.
+
 ## Trocas entre ordens (v1.30.6)
 
 Depois da seleção da cesta, o Dynamic testa transferências entre pares de ativos elegíveis por cotas. Reduz uma ordem e aumenta ou abre outra, comparando quantidades inteiras próximas do mesmo valor financeiro, com blocos de uma a três cotas em qualquer ponta. Usa o valor investido após as compras para calcular todos os desvios. Aceita uma troca se reduzir a soma dos quadrados dos desvios individuais sem aumentar o erro absoluto agregado de classe nem o maior excesso entre posições compradas. Preserva o gasto mínimo da cesta inicial desta etapa, o orçamento, as exclusões e os limites de compra. A renda fixa por valor permanece na cesta durante as trocas. A busca determinística é limitada a quatro rodadas e 2.000 avaliações por sugestão.
