@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **DELL em Contributions (v1.30.0):** a partir de dezembro de 2026, soma automaticamente o valor bruto das vendas registradas em Transactions no mês calendário anterior. O histórico preserva a transição manual de novembro.
+
 - **Legenda Ex-DELL (v1.29.4):** usa nomes e tickers e omite ativos e classes com saldo zero e sem meta.
 
 - **Dividendos em Contributions (v1.29.3):** exibe o valor disponível como provisório quando as datas de pagamento ainda estão incompletas ou a atualização falha com dados em cache. Unavailable fica reservado para falhas sem valor disponível.
@@ -12,7 +14,7 @@
 
 - **Card de rebalance compacto (v1.29.1):** botoes de estrategia, menu unico com exclusoes pesquisaveis por ticker/classe com target e total de compras. Dynamic usa apenas o saldo do periodo de contribuicao e deixa Cash fora do calculo de alocacao. Detalhes do periodo permanecem em Contributions. O seletor Ex-DELL tambem atualiza Portfolio Map, Holdings (pesos/gaps), Standard e Tax Harvesting.
 - **Holdings Ex-DELL + Dynamic Rebalance (v1.29.0):** Allocation Ex-DELL normaliza targets com Cash. Rebalanceamento incremental deterministico, orcamento por plano mensal/quinzena ou manual, simulacao Existing Cash/New Contribution e exclusoes independentes. Standard preservado. Preferencias sincronizadas no Redis com controle de revisao, sem funcao serverless nova. Ver metodologia, testes e limites em [CONTEXT.md](./CONTEXT.md#holdings-ex-dell-e-dynamic-rebalance-v1290).
-- **DELL manual em Contributions (v1.28.0):** editar/salvar/cancelar e zerar por mes, valor bruto; novembro/2026 inicia com US$ 7.920 (24 × US$ 330) e meses seguintes iniciam em zero para preenchimento manual com a venda efetiva do mes anterior. Snapshot `dellSaleMode: "manual"` restaura valores/zero sem puxar Transactions nem copiar outro mes; planejamento historico preservado. Falhas de leitura/escrita com Retry e protecao contra sobrescrever defaults. Testes de endpoint com Redis simulado, suites de capacity/extras/harvesting, build e QA Chromium mobile/desktop aprovados; sem Redis real/Safari real.
+- **DELL manual em Contributions (v1.28.0):** editar/salvar/cancelar e zerar por mes, valor bruto; novembro/2026 inicia com US$ 7.920 (24 × US$ 330) e o modo manual foi substituido pela soma automatica a partir de dezembro na v1.30.0. Snapshot `dellSaleMode: "manual"` restaura valores/zero sem puxar Transactions nem copiar outro mes; planejamento historico preservado. Falhas de leitura/escrita com Retry e protecao contra sobrescrever defaults. Testes de endpoint com Redis simulado, suites de capacity/extras/harvesting, build e QA Chromium mobile/desktop aprovados; sem Redis real/Safari real.
 - **Separadores monetarios no Tax (v1.27.2):** milhares e duas casas decimais no ganho/perda e demais valores monetarios do editor, preservando sinais/moedas/mascara e calculos.
 - **Last buy em Recent purchases (v1.27.1):** ultima compra conhecida ao lado do numero de lotes/ticker, data completa no Info e distincao entre janela de compra anterior e prazo de recompra apos venda (WASH). Sem alteracao de calculos.
 - **Tax com quantidades parciais e Select all (v1.27.0):** inputs editaveis por lote, checkbox para saldo inteiro e checkbox global para preencher/limpar todos. Ganho/perda recalcula com quantidade; validacoes de saldo e quantidade vendida preservadas, sem rateio automatico. Vinculos antigos e ordem decrescente mantidos; ajuda no Info.
