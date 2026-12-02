@@ -398,7 +398,7 @@ test("redistributes excess above target while preserving contribution use and tr
   assert.equal(final.spent, 640000);
   const maxBuy = plan => Math.max(...plan.orders.map(order => order.deltaDollars));
   assert.equal(maxBuy(initial), 2200);
-  assert.equal(maxBuy(final), 1800);
+  assert.equal(maxBuy(final), 1600);
   assert.ok(final.classError <= initial.classError + 1e-7);
   assert.ok(final.holdingError <= initial.holdingError + 1e-7);
   for (const order of final.orders) {
@@ -407,4 +407,28 @@ test("redistributes excess above target while preserving contribution use and tr
     assert.notEqual(row.ticker, "LOCK");
   }
   assert.deepEqual(final, suggestContributionPurchases(exDellAllocation([...data.holdings].reverse()), data.settings));
+});
+
+test("exchanges two cheaper shares for one share of a larger shortfall in a completed basket", () => {
+  const data = fixture({ D: 500000, budget: 6460.68, assets: [
+    ["A", "Stocks", 1770, 477.05], ["B", "Stocks", 1073, 225.46],
+    ["C", "Stocks", 2471, 94.44], ["D", "Stocks", 3246, 1170.47],
+    ["E", "Stocks", 2099, 267.45],
+  ] });
+  delete data.settings.fundingSource;
+  const allocation = exDellAllocation(data.holdings);
+  const result = suggestContributionPurchases(allocation, data.settings);
+  const model = buildDynamicModel(allocation, data.settings, result.relaxationLevel);
+  const previous = evaluateDynamicBasket(model, [2, 4, 19, 1, 6]);
+  assert.equal(previous.spent, 642547);
+  assert.deepEqual(result.units, [3, 2, 19, 1, 6]);
+  assert.equal(result.spent, 645160);
+  const squared = (units, spent) => model.rows.reduce((sum, row) => {
+    const i = model.candidates.findIndex(c => c.id === row.id);
+    const cost = i < 0 ? 0 : units[i] * model.candidates[i].unit;
+    const weight = (row.value * 100 + cost) / (model.denom - model.budget + spent);
+    return sum + (weight - row.target) ** 2;
+  }, 0);
+  assert.ok(squared(result.units, result.spent) < squared([2, 4, 19, 1, 6], previous.spent));
+  assert.deepEqual(result, suggestContributionPurchases(exDellAllocation([...data.holdings].reverse()), data.settings));
 });

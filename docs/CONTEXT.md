@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## Trocas entre ordens (v1.30.6)
+
+Depois da seleção da cesta, o Dynamic testa transferências entre pares de ativos elegíveis por cotas. Reduz uma ordem e aumenta ou abre outra, comparando quantidades inteiras próximas do mesmo valor financeiro, com blocos de uma a três cotas em qualquer ponta. Usa o valor investido após as compras para calcular todos os desvios. Aceita uma troca se reduzir a soma dos quadrados dos desvios individuais sem aumentar o erro absoluto agregado de classe nem o maior excesso entre posições compradas. Preserva o gasto mínimo da cesta inicial desta etapa, o orçamento, as exclusões e os limites de compra. A renda fixa por valor permanece na cesta durante as trocas. A busca determinística é limitada a quatro rodadas e 2.000 avaliações por sugestão.
+
 ## Concentração das compras (v1.30.5)
 
 Após selecionar a cesta, o Dynamic testa até quatro tetos menores para o excesso individual sobre o alvo (0%, 25%, 50% e 75% do maior excesso da cesta inicial no modelo). Escolhe a primeira alternativa que reduz o maior excesso de peso projetado entre as compras sem piorar os erros agregados do modelo por classe e ativo. A redução de gasto permitida é de até 0,5% do orçamento, preservando 95% de utilização se já alcançados. Se nenhuma alternativa passar, mantém a cesta. O detalhe do ticker exibe peso projetado e alvo entre os ativos investidos Ex-DELL; o denominador projetado inclui apenas as compras sugeridas.
