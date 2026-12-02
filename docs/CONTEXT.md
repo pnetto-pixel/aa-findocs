@@ -1,5 +1,19 @@
 # CONTEXT.md — aa-findocs
 
+## Vendas DELL do mês anterior em Contributions (v1.30.0)
+
+A partir de dezembro de 2026, `DELL sale (last month)` mostra a soma automática
+das vendas DELL registradas em Transactions no mês calendário anterior. A soma
+usa o valor bruto (quantidade × preço, antes das taxas) e é zero quando não
+há vendas. Dezembro usa as vendas de novembro, e janeiro usa as de dezembro.
+O mês de origem aparece no Info. A linha é somente leitura a partir de dezembro.
+
+O valor entra no plano mensal, nas metas quinzenais e no snapshot do mês atual
+com `dellSaleMode: "previous-month"`. O valor manual de novembro (US$ 7.920
+na transição, ou o valor salvo pelo usuário) permanece no histórico. O snapshot
+corrente usa o cálculo automático mesmo se a versão anterior já tiver gravado
+um valor manual para esse mês.
+
 ## Legenda Ex-DELL (v1.29.4)
 
 Allocation mostra tickers e nomes de classes na legenda, em vez de IDs

@@ -1,5 +1,24 @@
-// Manual planning only: transaction amounts and the previous month's plan
-// must never override an explicitly saved value (including zero).
+// The transition month used cash. Preserve its saved manual value, including zero.
+export function previousDellSaleMonth(planMonth) {
+  if (planMonth < "2026-12") return null;
+  const [year, month] = planMonth.split("-").map(Number);
+  return month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, "0")}`;
+}
+
+export function grossDellSalesUSD(transactions, saleMonth, usdBrlRate) {
+  let total = 0;
+  for (const tx of transactions) {
+    if (tx?.side !== "sell" || String(tx.ticker ?? "").trim().toUpperCase() !== "DELL") continue;
+    if (tx.date?.slice(0, 7) !== saleMonth) continue;
+    const qty = Number(tx.qty);
+    const price = Number(tx.price);
+    if (!(qty > 0 && price > 0) || !Number.isFinite(qty * price)) continue;
+    const gross = qty * price;
+    total += tx.currency === "BRL" ? gross / usdBrlRate : gross;
+  }
+  return total;
+}
+
 export function initialDellPlan(month, snapshot) {
   if (snapshot?.dellSaleMode === "manual" &&
       typeof snapshot.dellSale === "number" &&

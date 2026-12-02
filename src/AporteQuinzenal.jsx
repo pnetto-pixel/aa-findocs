@@ -17,7 +17,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 import { fetchDividendsCached } from "./lib/dividendsCache.js";
-import { initialDellPlan, validDellAmount } from "./lib/contributionDell.js";
+import { grossDellSalesUSD, initialDellPlan, previousDellSaleMonth, validDellAmount } from "./lib/contributionDell.js";
 import AccumulatedInvestmentCard, { GrowthTooltip } from "./AccumulatedInvestmentCard.jsx";
 import { buildContributionHistory } from "./lib/contributionHistory.js";
 import {
@@ -516,7 +516,7 @@ function MonthlyFixedRow({ value, prevMonthValue, valuesHidden, onSave }) {
   );
 }
 
-function DellPlanRow({ value, valuesHidden, onSave, loadError, saveError, onRetry }) {
+function DellPlanRow({ value, sourceMonth, valuesHidden, onSave, loadError, saveError, onRetry }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState(null);
@@ -536,13 +536,13 @@ function DellPlanRow({ value, valuesHidden, onSave, loadError, saveError, onRetr
   return <div style={{ padding: "9px 0", borderBottom: `1px solid ${T.borderSoft}` }}>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, flexWrap: "wrap" }}>
       <div style={{ display: "flex", alignItems: "center", flex: 1 }}>
-        <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.textDim }}>DELL sale</span>
+        <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.textDim }}>
+          {sourceMonth ? "DELL sale (last month)" : "DELL sale"}
+        </span>
         <InfoHelp title="DELL sale plan">
-          Manual USD amount for this month's contribution plan, using gross proceeds (shares × sale price), before fees.
-          November 2026 starts with $7,920 (24 shares × $330), funded from existing cash.
-          From December, enter the actual gross DELL sales from the previous month.
-          Each new month starts at zero. Saved edits and zero amounts apply only to this month.
-          This field does not create or change a transaction or cash balance.
+          {sourceMonth
+            ? `Gross proceeds (shares × sale price, before fees) from DELL sales recorded in Transactions for ${monthKeyLabel(sourceMonth)}.`
+            : "November 2026 starts with $7,920 (24 shares × $330) for contributions funded from existing cash. You can edit the amount for this month."}
         </InfoHelp>
       </div>
       {value === null ? <span style={{ fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>{loadError ? "Unavailable" : "Loading…"}</span> :
@@ -556,8 +556,8 @@ function DellPlanRow({ value, valuesHidden, onSave, loadError, saveError, onRetr
           <button type="button" aria-label="Cancel DELL edit" onClick={() => { setEditing(false); setError(null); }} style={buttonStyle}><X size={12} /></button>
         </div> : <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ fontFamily: FONT_MONO, fontSize: 13, color: value > 0 ? T.text : T.textFaint }}>{fmtUSD(value, valuesHidden)}</span>
-          <button type="button" aria-label="Edit DELL sale" onClick={() => { setDraft(String(value)); setEditing(true); }} style={buttonStyle}><Pencil size={12} /></button>
-          <button type="button" aria-label="Zero DELL sale" disabled={value === 0} onClick={() => onSave(0)} style={{ ...buttonStyle, opacity: value === 0 ? 0.4 : 1 }}><Trash2 size={12} /></button>
+          {!sourceMonth && <button type="button" aria-label="Edit DELL sale" onClick={() => { setDraft(String(value)); setEditing(true); }} style={buttonStyle}><Pencil size={12} /></button>}
+          {!sourceMonth && <button type="button" aria-label="Zero DELL sale" disabled={value === 0} onClick={() => onSave(0)} style={{ ...buttonStyle, opacity: value === 0 ? 0.4 : 1 }}><Trash2 size={12} /></button>}
         </div>}
     </div>
     {(error || loadError || saveError) && <div role="alert" style={{ fontFamily: FONT_BODY, fontSize: 12, color: T.red, marginTop: 6 }}>
@@ -612,7 +612,8 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
   const [capacityHistory, setCapacityHistory] = useState({}); // { "YYYY-MM": snapshot }
   const [capacityLoaded, setCapacityLoaded] = useState(false);
   const capacitySaveQueue = useRef(Promise.resolve());
-  const [dellSale, setDellSale] = useState(null);
+  const [manualDellSale, setManualDellSale] = useState(null);
+  const dellSaleMonth = previousDellSaleMonth(month);
   const [capacityLoadError, setCapacityLoadError] = useState(false);
   const [capacitySaveError, setCapacitySaveError] = useState(false);
   const [saveRetry, setSaveRetry] = useState(0);
@@ -640,7 +641,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
             label: e.name, value: String(e.amount ?? ""),
           })),
         });
-        setDellSale(initialDellPlan(month, hist[month]));
+        if (!dellSaleMonth) setManualDellSale(initialDellPlan(month, hist[month]));
         setCapacityLoaded(true);
       })
       .catch(e => {
@@ -753,6 +754,12 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
     updateConfig({ extras: (config.extras || []).filter((_, idx) => idx !== i) });
   }
 
+  const dellSale = useMemo(() => {
+    if (!dellSaleMonth) return manualDellSale;
+    if (txLoading || txError) return null;
+    return grossDellSalesUSD(transactions, dellSaleMonth, usdBrlRate);
+  }, [dellSaleMonth, manualDellSale, txLoading, txError, transactions, usdBrlRate]);
+
   const planTotal = useMemo(() => {
     const fixed = parseFloat(config.monthlyFixed) || 0;
     const extrasSum = (config.extras || []).reduce(
@@ -794,7 +801,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
       monthlyFixed: parseFloat(config.monthlyFixed) || 0,
       dividends: divLastMonth ?? 0,
       dellSale,
-      dellSaleMode: "manual",
+      dellSaleMode: dellSaleMonth ? "previous-month" : "manual",
       extras: (config.extras || []).map((e) => ({
         name: e.label,
         amount: parseFloat(e.value) || 0,
@@ -846,6 +853,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
     config.monthlyFixed,
     config.extras,
     dellSale,
+    dellSaleMonth,
     planTotal,
     half1Auto,
     half2Auto,
@@ -932,9 +940,10 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
               )}
             </div>
             <DellPlanRow
-              value={txLoading || divPlanComplete === null || txError ? null : dellSale}
+              value={!dellSaleMonth && (txLoading || divPlanComplete === null || txError) ? null : dellSale}
+              sourceMonth={dellSaleMonth}
               valuesHidden={valuesHidden}
-              onSave={value => { if (!planConflict.current) setDellSale(value); }}
+              onSave={value => { if (!planConflict.current) setManualDellSale(value); }}
               loadError={capacityLoadError || Boolean(txError)}
               saveError={capacitySaveError}
               onRetry={() => txError ? window.location.reload() : capacityLoadError ? loadCapacity() : setSaveRetry(v => v + 1)}
