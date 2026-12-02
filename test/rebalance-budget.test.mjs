@@ -44,3 +44,12 @@ test("contribution leftover is a hard budget in whole cents", () => {
   assert.equal(dollarsToBudgetCents(0), 0);
   assert.equal(dollarsToBudgetCents(Infinity), null);
 });
+
+test("available provisional income funds the same period budget shown in Contributions", () => {
+  const legacy = { planTotal: 12921.37, dividends: 517.37, planComplete: false };
+  assert.equal(dollarsToBudgetCents(calc("2026-12-01", [], legacy).currentRemaining), 646068);
+  const zero = { ...legacy, dividends: 0, planTotal: 12404 };
+  assert.equal(calc("2026-12-01", [], zero), null);
+  assert.equal(calc("2026-12-01", [], { ...zero, dividendAmountAvailable: false }), null);
+  assert.equal(calc("2026-12-01", [], { ...zero, dividendAmountAvailable: true }).currentRemaining, 6202);
+});

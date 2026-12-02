@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Rebalance com dividendos provisórios (v1.30.2):** usa o saldo calculável da quinzena enquanto a cobertura das fontes de dividendos é revisada.
+
 - **Cobertura mensal de dividendos (v1.30.1):** Contributions avalia pendências do mês anterior sem depender do cache global. O Info distingue falha na consulta ao histórico de eventos com data ex-dividendo conhecida e pagamento não confirmado.
 
 - **DELL em Contributions (v1.30.0):** a partir de dezembro de 2026, soma automaticamente o valor bruto das vendas registradas em Transactions no mês calendário anterior. O histórico preserva a transição manual de novembro.

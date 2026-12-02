@@ -6,8 +6,10 @@ Contributions avalia a cobertura do mês anterior em vez do cache global
 de datas de pagamento. Eventos posteriores ao período não bloqueiam o plano.
 Datas desconhecidas que podem afetar o mês e falhas em dados relevantes
 mantêm Provisional. O Info mostra o ticker e as datas ex-dividendo sem
-data de pagamento ou indica falha na consulta ao histórico. O rebalance continua aguardando
-um plano completo. O cache da resposta inclui a data local do cliente.
+data de pagamento ou indica falha na consulta ao histórico. Desde a v1.30.2, o Dynamic usa o saldo da quinzena com o valor de
+dividendos disponível, mesmo provisório. Uma falha sem valor disponível ainda
+bloqueia a sugestão. O snapshot distingue zero conhecido de indisponibilidade.
+Em snapshots provisórios antigos com zero, Contributions precisa atualizar essa informação. O cache da resposta inclui a data local do cliente.
 
 ## Vendas DELL do mês anterior em Contributions (v1.30.0)
 

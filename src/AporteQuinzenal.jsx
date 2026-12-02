@@ -820,6 +820,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
       })),
       planTotal,
       planComplete: divPlanComplete,
+      dividendAmountAvailable: Number.isFinite(divLastMonth),
       invested: computeMonthlyInvested(transactions, usdBrlRate, month),
     };
     const reconciled = reconcileContributionCapacityHistory(
@@ -946,9 +947,9 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
                   {divPlanComplete === false && <span role="status" style={{ fontSize: 11, color: T.gold }}>Provisional</span>}
                   <InfoHelp title="Dividends source">
                     Received dividends from the previous month, from the Dividends tab.
-                    {divPlanComplete === false && " The amount uses the available payment data and may change after refresh."}
+                    {divPlanComplete === false && " The contribution plan and Dynamic rebalance use the amount shown. It may change as payment data is updated."}
                     {divPlanComplete === false && pendingDividends.length > 0 && (
-                      <ul style={{ paddingLeft: 18, marginBottom: 0 }}>
+                      <ul aria-label="Dividend data coverage" style={{ paddingLeft: 18, marginBottom: 0 }}>
                         {pendingDividends.map(({ ticker, exDates, historyUnavailable }) => (
                           <li key={ticker}>
                             <strong>{ticker}</strong>
