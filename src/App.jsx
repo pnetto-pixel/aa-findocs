@@ -4712,6 +4712,13 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                       onClick={() => { if (!isDynamic) settings.save({ strategy: "dynamic" }); }} />
                     {isDynamic && <InfoHelp title="Dynamic Ex-DELL">
                       Suggestions use the current contribution leftover as the spending limit. DELL and Cash are left out of the allocation calculation.
+                      {dynamicResult && <>
+                        <p>Period budget: {maskMoney(budgetCents / 100, valuesHidden)}<br />
+                          Unused: {maskMoney((budgetCents - dynamicResult.spent) / 100, valuesHidden)}</p>
+                        {dynamicResult.purchaseCeiling < budgetCents
+                          ? <>Eligible positions and class limits allow at most {maskMoney(dynamicResult.purchaseCeiling / 100, valuesHidden)} in purchases.</>
+                          : "Whole shares, minimum purchases and allocation limits can leave part of the budget unused."}
+                      </>}
                     </InfoHelp>}
                   </div>
                   {isDynamic ? <PurchaseExclusions settings={settings} options={exclusionOptions} /> : (

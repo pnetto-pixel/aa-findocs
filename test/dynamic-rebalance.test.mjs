@@ -319,3 +319,28 @@ test("Standard retains legacy price band, high-price fallback, blank budget, and
   assert.deepEqual(get(1400), [["A", 3, 1020], ["F", null, 380]]);
   assert.deepEqual(get(1400, "cash"), [["A", 3, 1020], ["F", null, 380]]);
 });
+
+test("period budget is deployed across eligible classes when an excluded class holds the largest remaining gap", () => {
+  const out = fixture({ D: 500000, budget: 6460.68, assets: [
+    ["A", "Stocks", 3600, 50],
+    ...["Bonds", "Property", "Alternative"].flatMap(name => [
+      [name + "1", name, 100, 50], [name + "2", name, -100, 50],
+    ]),
+  ] });
+  delete out.settings.fundingSource; // The Holdings card uses the invested-only model.
+  const model = modelFor(out);
+  const result = optimizeDynamic(model);
+  assert.equal(model.budget, 646068);
+  assert.ok(result.spent >= 0.95 * model.budget && result.spent <= model.budget);
+  assert.ok(evaluateDynamicBasket(model, result.units));
+  assert.ok(result.orders.every(order => !out.settings.excludeTickers.includes(order.holding.ticker)));
+  assert.deepEqual(result, optimizeDynamic(modelFor({ ...out, holdings: [...out.holdings].reverse() })));
+});
+
+test("the purchase ceiling reflects exclusions and whole shares when the budget cannot be filled", () => {
+  const out = fixture({ D: 400000, budget: 6400, assets: [["A", "Stocks", 900, 500]] });
+  delete out.settings.fundingSource;
+  const result = optimizeDynamic(modelFor(out));
+  assert.equal(result.purchaseCeiling, 150000);
+  assert.ok(result.spent <= result.purchaseCeiling);
+});
