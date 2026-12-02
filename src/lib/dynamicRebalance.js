@@ -10,6 +10,7 @@ export const OPTIMIZER_RULES = Object.freeze({
   holdingOvershootBp: 50, holdingOvershootBudgetFraction: 0.25,
   classOvershootBp: 25, classOvershootBudgetFraction: 0.15,
   adaptiveLevels: 4, adaptiveExtraBp: 50, adaptiveExtraBudgetFraction: 0.30,
+  concentrationTrials: 4, concentrationBudgetTolerance: 0.005,
   refillOrders: 4, evaluationsPerPass: 6000, scoreTolerance: 1e-7,
 });
 
@@ -250,7 +251,13 @@ export function optimizeDynamic(model, { refill = true } = {}) {
     if (!qty) continue;
     const h = model.candidates[i];
     const cost = qty * h.unit;
-    orders.push({ holding: h.holding, deltaShares: h.isValue ? null : qty, deltaDollars: cost / 100 });
+    const order = { holding: h.holding, deltaShares: h.isValue ? null : qty, deltaDollars: cost / 100 };
+    if (!model.cashGroup) {
+      const investedAfter = model.denom - model.budget + winner.spent;
+      order.projectedWeight = (h.value * 100 + cost) / investedAfter;
+      order.targetWeight = h.target;
+    }
+    orders.push(order);
   }
   // An upper bound, not a promise that a whole-share basket exists.
   const capacityByClass = new Map();
@@ -268,6 +275,7 @@ export function suggestContributionPurchases(allocation, settings) {
   const rules = OPTIMIZER_RULES;
   const target = Math.ceil(settings.budgetCents * (1 - rules.residualFraction) - eps);
   let best;
+  let winningModel;
   let evaluations = 0;
   let limited = false;
   let purchaseCeiling = 0;
@@ -278,8 +286,34 @@ export function suggestContributionPurchases(allocation, settings) {
     evaluations += plan.evaluations;
     limited ||= plan.limited;
     purchaseCeiling = Math.max(purchaseCeiling, plan.purchaseCeiling);
-    if (!best || plan.spent > best.spent) best = { ...plan, relaxationLevel: level };
+    if (!best || plan.spent > best.spent) {
+      best = { ...plan, relaxationLevel: level };
+      winningModel = model;
+    }
     if (best.spent >= target) break;
+  }
+  // Linear tracking error gives the same cost to concentrated and distributed
+  // overshoots. Re-run within tighter per-position limits at the winning level.
+  const peak = winningModel.candidates.reduce((max, h, i) =>
+    Math.max(max, best.units[i] * h.unit - h.gap), 0);
+  if (peak > eps && winningModel.candidates.length > 1) {
+    const tolerance = Math.floor(settings.budgetCents * rules.concentrationBudgetTolerance);
+    const minimumSpend = Math.max(best.spent - tolerance, best.spent >= target ? target : 0);
+    const projectedPeak = plan => Math.max(0, ...plan.orders.map(order => order.projectedWeight - order.targetWeight));
+    const originalPeak = projectedPeak(best);
+    for (let i = 0; i < rules.concentrationTrials; i++) {
+      const cap = peak * i / rules.concentrationTrials;
+      const candidates = winningModel.candidates.map(h => ({
+        ...h, max: Math.min(h.max, Math.floor((h.gap + cap + eps) / h.unit)),
+      }));
+      const trial = optimizeDynamic({ ...winningModel, candidates });
+      evaluations += trial.evaluations;
+      limited ||= trial.limited;
+      if (trial.spent < minimumSpend || trial.classError > best.classError + eps ||
+          trial.holdingError > best.holdingError + eps || projectedPeak(trial) >= originalPeak - eps) continue;
+      best = { ...trial, relaxationLevel: best.relaxationLevel };
+      break;
+    }
   }
   return { ...best, evaluations, limited, purchaseCeiling };
 }

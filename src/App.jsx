@@ -5738,7 +5738,10 @@ function RebalanceRow({ item, valuesHidden, warning, lots }) {
       <span style={{ fontWeight: 600, background: T.greenBg, padding: "3px 6px", borderRadius: 1 }}>BUY{deltaShares == null ? "" : ` ${deltaShares}`}</span>
       <span style={{ fontWeight: 500 }}>{maskMoney(deltaDollars, valuesHidden)}</span>
     </div>
-    {showName && holding.name && <div style={{ flexBasis: "100%", color: T.textDim, fontFamily: FONT_DISPLAY, fontStyle: "italic", fontSize: 11 }}>{holding.name}</div>}
+    {showName && <div style={{ flexBasis: "100%", color: T.textDim, fontSize: 11 }}>
+      {holding.name}
+      {item.projectedWeight != null && <div>After suggested purchases: {(item.projectedWeight * 100).toFixed(2)}% · Target: {(item.targetWeight * 100).toFixed(2)}% (Ex-DELL, excluding Cash)</div>}
+    </div>}
   </div>;
 }
 

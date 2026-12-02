@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## Concentração das compras (v1.30.5)
+
+Após selecionar a cesta, o Dynamic testa até quatro tetos menores para o excesso individual sobre o alvo (0%, 25%, 50% e 75% do maior excesso da cesta inicial no modelo). Escolhe a primeira alternativa que reduz o maior excesso de peso projetado entre as compras sem piorar os erros agregados do modelo por classe e ativo. A redução de gasto permitida é de até 0,5% do orçamento, preservando 95% de utilização se já alcançados. Se nenhuma alternativa passar, mantém a cesta. O detalhe do ticker exibe peso projetado e alvo entre os ativos investidos Ex-DELL; o denominador projetado inclui apenas as compras sugeridas.
+
 ## Segunda tentativa do Dynamic (v1.30.4)
 
 Se a cesta original investir menos de 95% do saldo, o Dynamic testa até quatro incrementos iguais na tolerância por classe e por ativo elegível com cotação. A folga adicional máxima por limite é o menor entre 0,50% da carteira investida Ex-DELL após o aporte e 30% do orçamento da quinzena. A busca para no primeiro nível testado que alcança 95%. Se nenhum alcançar, prevalece o maior gasto encontrado, com preferência pelo menor nível em empate. A busca é heurística. Mantém o limite de erro agregado inicial, as exclusões, a proteção de wash sale e as denominações e limites individuais da renda fixa por valor.
