@@ -3027,16 +3027,16 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     : budgetCents == null ? "Current contribution plan is unavailable. Check Contributions."
     : budgetCents === 0 ? "No purchase budget remains for this contribution period."
     : syncState === "offline" || syncState === "local-only" || syncState === "loading" ? "Server Holdings are unavailable. Refresh Holdings before continuing."
-    : !investedExDell.complete ? "An Ex-DELL holding is missing its value or exchange rate."
+    : !exDell.complete ? "Ex-DELL allocation is missing a value or exchange rate."
     : !investedExDell.targetSum ? "Set an allocation target for a non-Cash holding outside DELL."
     : null;
   const dynamicResult = useMemo(() => {
     if (!dynamicOpen || settings.phase !== "ready" || dynamicError || !budgetCents) return null;
-    return suggestContributionPurchases(investedExDell, {
+    return suggestContributionPurchases(exDell, {
       budgetCents, excludeTickers: preferences.excludeTickers,
       excludeClasses: preferences.excludeClasses, warnings: washProtection ? washWarnings : {},
     });
-  }, [dynamicOpen, settings.phase, dynamicError, investedExDell, budgetCents, preferences.excludeTickers,
+  }, [dynamicOpen, settings.phase, dynamicError, exDell, budgetCents, preferences.excludeTickers,
     preferences.excludeClasses, washProtection, washWarnings]);
   const isDynamic = strategy === "dynamic";
   const orders = isDynamic ? dynamicResult?.orders ?? [] : standardOrders;
@@ -4710,14 +4710,11 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     <ToggleButton label="Dynamic Ex-DELL" active={isDynamic} disabled={settings.phase !== "ready"}
                       onClick={() => { if (!isDynamic) settings.save({ strategy: "dynamic" }); }} />
                     {isDynamic && <InfoHelp title="Dynamic Ex-DELL">
-                      Each ticker can receive up to $2,000 in this suggestion. Each purchase goes to the most underweight eligible position. Once none can accept another unit, the next purchase goes to the position with the smallest projected excess after buying. The ranking uses the invested Ex-DELL portfolio and the period contribution.
+                      Eligible assets follow their current delta in Ex-DELL Asset Allocation, lowest first. Each gets one order of up to $2,000 before moving to the next, including assets at or above target if budget remains. Cash is excluded from purchases.
                       {dynamicResult && <>
                         <p>Period budget: {maskMoney(budgetCents / 100, valuesHidden)}<br />
                           Unused: {maskMoney((budgetCents - dynamicResult.spent) / 100, valuesHidden)}</p>
-                        {dynamicResult.relaxationLevel > 0 && <p>Allocation limits were widened to use more of this period’s budget.</p>}
-                        {dynamicResult.purchaseCeiling < budgetCents
-                          ? <>Purchase and allocation limits allow at most {maskMoney(dynamicResult.purchaseCeiling / 100, valuesHidden)} in purchases.</>
-                          : "Whole shares, minimum purchases and allocation limits can leave part of the budget unused."}
+                        Whole shares and fixed-income minimums or denominations can leave part of the budget unused.
                       </>}
                     </InfoHelp>}
                   </div>
@@ -4752,14 +4749,11 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                       background: T.cardElev, borderRadius: 2, padding: "12px 14px", color: T.textDim, fontSize: 12,
                     }}>
                       {isDynamic
-                        ? dynamicError || "No eligible purchase fits the remaining budget and allocation limits."
+                        ? dynamicError || "No eligible purchase fits the budget and $2,000 order limit."
                         : displayTotal == null ? "Ex-DELL allocation is unavailable while a value or exchange rate is missing."
                           : "Nothing to buy — you're at or above target on every holding."}
                     </div>
                   )}
-                  {isDynamic && dynamicResult?.limited && <div role="status" style={{ color: T.textDim, fontSize: 12, marginTop: 6 }}>
-                    Search limit reached. Showing the best plan found.
-                  </div>}
                   {!isDynamic && !isExDell && Math.abs(totalTarget - 100) > 0.5 && <div style={{
                     marginTop: 12, padding: "8px 10px", fontSize: 11, color: T.gold,
                     background: "rgba(201, 169, 97, 0.06)", border: `1px solid ${T.goldDim}33`, borderRadius: 2,
