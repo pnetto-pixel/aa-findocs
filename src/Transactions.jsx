@@ -1931,6 +1931,8 @@ function TransactionTable({
           ) : (
             visible.map((tx) => {
               const isBuy = tx.side === "buy";
+              const isRepurchase = isBuy && Boolean(tx.harvestRebuySaleId);
+              const taxLabel = tx.harvestSale ? "HARVEST" : isRepurchase ? "REPURCHASE" : "—";
               const cur = tx.currency || currencyForAssetClass(tx.assetClass) || "USD";
               const feeStr = tx.fee ? fmtPrice(tx.fee, cur) : "—";
               const isEditing = editingId === tx.id;
@@ -2002,7 +2004,7 @@ function TransactionTable({
                         style={{ ...inputStyle, textTransform: "uppercase" }}
                       />
                     </td>
-                    <td style={{ ...cellStyle, color: T.textDim, fontSize: 9 }}>{tx.harvestSale ? "HARVEST" : tx.harvestRebuySaleId ? "REBUY" : "—"}</td>
+                    <td style={{ ...cellStyle, textAlign: "center", color: T.textDim, fontSize: 9 }}>{taxLabel}</td>
                     <td style={cellStyle}>
                       <select
                         value={draft.assetClass}
@@ -2174,8 +2176,8 @@ function TransactionTable({
                     </span>
                   </td>
                   <td style={{ padding: "4px 2px" }}>
-                    <button type="button" disabled={busy || editingId != null} onClick={(event) => { event.stopPropagation(); onTaxEdit?.(tx.id); }} onDoubleClick={event => event.stopPropagation()} aria-label={`Tax details for ${tx.ticker} ${tx.date}${tx.harvestLots?.length ? ", sold lots linked" : ""}`} style={{ minHeight: 36, width: "100%", padding: "4px 2px", border: 0, borderRadius: 3, background: tx.harvestSale || tx.harvestRebuySaleId ? "rgba(201,169,97,.08)" : "transparent", color: tx.harvestSale || tx.harvestRebuySaleId || tx.harvestLots?.length ? T.gold : T.textFaint, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: FONT_MONO, fontSize: 9, cursor: "pointer" }}>
-                      {tx.harvestSale ? "HARVEST" : tx.harvestRebuySaleId ? "REBUY" : "—"}
+                    <button type="button" disabled={busy || editingId != null} onClick={(event) => { event.stopPropagation(); onTaxEdit?.(tx.id); }} onDoubleClick={event => event.stopPropagation()} aria-label={`Tax details for ${tx.ticker} ${tx.date}${isRepurchase ? ", repurchase linked to a harvesting sale" : ""}${tx.harvestLots?.length ? ", sold lots linked" : ""}`} style={{ minHeight: 36, width: "100%", padding: "4px 2px", border: 0, borderRadius: 3, background: taxLabel !== "—" ? "rgba(201,169,97,.08)" : "transparent", color: taxLabel !== "—" || tx.harvestLots?.length ? T.gold : T.textFaint, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: FONT_MONO, fontSize: 9, cursor: "pointer" }}>
+                      {taxLabel}
                       {!tx.harvestSale && tx.harvestLots?.length > 0 && <Link2 size={10} />}
                     </button>
                   </td>

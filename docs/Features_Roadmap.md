@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **REPURCHASE em Transactions (v1.32.1):** a coluna Tax identifica compras vinculadas a uma venda HARVEST do mesmo ticker. A célula abre o editor da venda associada.
+
 - **Dynamic Ex-DELL sequencial (v1.32.0):** uma ordem de até US$ 2.000 por ticker seguindo os deltas atuais do AA, inclusive os positivos quando houver saldo.
 
 - **Dynamic Ex-DELL por delta (v1.31.0):** prioriza o maior déficit elegível e depois o menor excesso projetado, com teto de US$ 2.000 por ativo na sugestão.
