@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## Selo REPURCHASE em Transactions (v1.32.1)
+
+Na coluna **Tax**, compras vinculadas a uma venda marcada como **HARVEST** do mesmo ticker exibem **REPURCHASE**. Toque na célula para escolher, consultar ou remover a venda associada em **Funded by harvesting sale**. Contributions desconta da compra até o saldo líquido disponível da venda. O Rebalance Dynamic usa o saldo de aporte calculado com esse desconto.
+
 ## Dynamic sequencial (v1.32.0)
 
 A fila usa uma única leitura do delta atual do AA Ex-DELL (peso atual menos alvo normalizado, incluindo Cash na base). Cash e DELL não recebem ordens. Cada ticker elegível recebe a maior compra que cabe simultaneamente em US$ 2.000 e no saldo da quinzena, mesmo se ultrapassar o alvo. A fila segue do delta mais negativo ao positivo mais próximo de zero e aos demais positivos em ordem crescente. Posições do mesmo ticker compartilham uma ordem. Empates seguem a chave estável do ativo. Exclusões, proteção de wash sale, lotes inteiros e denominações/mínimos de renda fixa permanecem. O saldo pode sobrar se não houver lote admissível. O peso pós-compra no detalhe do ticker continua usando a base investida Ex-DELL sem Cash, identificada no detalhe. A estratégia substitui a reclassificação por unidade e os antigos tetos por desvio de classe/ativo.
