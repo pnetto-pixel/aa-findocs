@@ -317,8 +317,9 @@ function fmtPrice(n, currency = "USD") {
   const num = new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  }).format(n);
-  return currency === "BRL" ? `R$ ${num}` : `$${num}`;
+  }).format(Math.abs(n));
+  const sign = n <= -0.005 ? "-" : "";
+  return currency === "BRL" ? `${sign}R$ ${num}` : `${sign}$${num}`;
 }
 
 function transactionValue(qty, price) {
@@ -2299,12 +2300,13 @@ function TransactionTable({
           let netQty = 0;
           const totals = new Map();
           for (const tx of visible) {
+            const sign = tx.side === "sell" ? -1 : 1;
             const q = Number(tx.qty) || 0;
-            netQty += tx.side === "sell" ? -q : q;
+            netQty += sign * q;
             const value = transactionValue(tx.qty, tx.price);
             if (value != null) {
               const currency = tx.currency || currencyForAssetClass(tx.assetClass) || "USD";
-              totals.set(currency, (totals.get(currency) ?? 0) + value);
+              totals.set(currency, (totals.get(currency) ?? 0) + sign * value);
             }
           }
           const netColor = netQty < 0 ? T.red : T.green;

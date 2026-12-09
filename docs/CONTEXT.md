@@ -2,7 +2,7 @@
 
 ## Valor das transações e recompras com várias vendas (v1.33.0)
 
-**Value** aparece depois de **Price** na tabela de Transactions e calcula quantidade × preço, sem taxa. O rodapé soma as linhas visíveis por moeda após aplicar os filtros. A máscara cobre os valores individuais e totais.
+**Value** aparece depois de **Price** na tabela de Transactions e calcula quantidade × preço, sem taxa. O rodapé calcula compras menos vendas por moeda nas linhas que passaram pelos filtros. A máscara cobre os valores individuais e totais.
 
 O editor **Tax** de compras permite selecionar várias vendas **HARVEST** do mesmo ticker e moeda, na data da compra ou antes. O cálculo de aportes aplica os saldos líquidos das vendas selecionadas da mais antiga para a mais recente até cobrir o custo da recompra. Só o excedente entra em Contributions e consome o orçamento de aporte do Rebalance Dynamic. Vínculos antigos de venda única carregam como uma seleção, e o CSV preserva vínculos antigos e múltiplos.
 
