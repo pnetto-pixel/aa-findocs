@@ -1,3 +1,5 @@
+import { isEligibleHarvestSale, linkedHarvestSaleIds } from './taxLinkGuards.js';
+
 // Match explicitly linked repurchases against actual net sale proceeds. Values
 // are matched in the transaction currency before converting to the app's USD
 // reporting currency; later purchases cannot change an earlier purchase's match.
@@ -13,22 +15,28 @@ export function harvestContributionAdjustments(transactions, usdBrlRate) {
   }
   const deductions = new Map();
   const saleMatches = new Map();
-  const buys = rows.map((tx, index) => ({ tx, index }))
-    .filter(({ tx }) => tx.side === 'buy' && tx.harvestRebuySaleId)
+  const buys = rows.map((tx, index) => ({ tx, index, saleIds: linkedHarvestSaleIds(tx) }))
+    .filter(({ tx, saleIds }) => tx.side === 'buy' && saleIds.length)
     .sort((a, b) => a.tx.date.localeCompare(b.tx.date) || a.index - b.index);
-  for (const { tx } of buys) {
-    const sale = sales.get(tx.harvestRebuySaleId);
-    if (!sale || sale.tx.date > tx.date || !tx.ticker ||
-        String(sale.tx.ticker || '').toUpperCase() !== String(tx.ticker).toUpperCase() ||
-        (sale.tx.currency && tx.currency && sale.tx.currency !== tx.currency)) continue;
-    const cost = Math.max(0, (Number(tx.qty) || 0) * (Number(tx.price) || 0) + (Number(tx.fee) || 0));
-    const matched = Math.min(cost, sale.remaining);
-    sale.remaining -= matched;
-    const usd = tx.currency === 'BRL' && usdBrlRate > 0 ? matched / usdBrlRate : matched;
-    deductions.set(tx, usd);
-    const matches = saleMatches.get(sale.tx) || [];
-    matches.push({ buy: tx, amount: usd });
-    saleMatches.set(sale.tx, matches);
+  for (const { tx, saleIds } of buys) {
+    const linkedSales = [...new Set(saleIds)].map(id => sales.get(id))
+      .filter(sale => isEligibleHarvestSale(tx, sale?.tx))
+      .sort((a, b) => a.tx.date.localeCompare(b.tx.date));
+    let remainingCost = Math.max(0, (Number(tx.qty) || 0) * (Number(tx.price) || 0) + (Number(tx.fee) || 0));
+    const rate = tx.currency === 'BRL' && usdBrlRate > 0 ? usdBrlRate : 1;
+    let funded = 0;
+    for (const sale of linkedSales) {
+      if (remainingCost <= 0) break;
+      if (sale.remaining <= 0) continue;
+      const matched = Math.min(remainingCost, sale.remaining);
+      sale.remaining -= matched;
+      remainingCost -= matched;
+      funded += matched;
+      const matches = saleMatches.get(sale.tx) || [];
+      matches.push({ buy: tx, amount: matched / rate });
+      saleMatches.set(sale.tx, matches);
+    }
+    if (funded > 0) deductions.set(tx, funded / rate);
   }
   return { deductions, saleMatches, netSaleUSD };
 }

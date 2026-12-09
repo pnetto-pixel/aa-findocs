@@ -18,4 +18,19 @@ assert.equal(invalid.ok, false);
 assert.match(invalid.errors.join(' '), /harvestLots/);
 const legacy = parseRow({ date: '2026-01-01', side: 'buy', ticker: 'ABC', qty: 1, price: 1 });
 assert.ok(legacy.ok && legacy.tx.id);
-console.log('harvest CSV roundtrip tests passed');
+
+const linkedCsv = Papa.unparse([{ date: '2026-03-05', side: 'buy', ticker: 'ABC', qty: 3, price: 8,
+  harvestRebuySaleIds: JSON.stringify(['sale-1', 'sale-2', 'sale-3']) }]);
+assert.deepEqual(parseRow(parseCSVOrPaste(linkedCsv).rows[0]).tx.harvestRebuySaleIds, ['sale-1', 'sale-2', 'sale-3']);
+assert.match(parseRow({ date: '2026-01-01', side: 'buy', ticker: 'ABC', qty: 1, price: 1,
+  harvestRebuySaleIds: '{"not":"an array"}' }).errors.join(' '), /expected a JSON array/);
+
+const bondCsv = Papa.unparse([{ date: '2026-03-05', side: 'buy', ticker: '949764WE0', qty: 1, price: 1000,
+  assetClass: 'Bank Bonds', notes: '', couponRate: 4.25, maturityDate: '2030-07-08', shortName: 'EXAMPLE CD', source: 'simplefin' }]);
+const bond = parseRow(parseCSVOrPaste(bondCsv).rows[0]).tx;
+assert.equal(bond.notes, '');
+assert.equal(bond.couponRate, 4.25);
+assert.equal(bond.maturityDate, '2030-07-08');
+assert.equal(bond.shortName, 'EXAMPLE CD');
+assert.equal(bond.source, 'simplefin');
+console.log('harvest and bond CSV roundtrip tests passed');

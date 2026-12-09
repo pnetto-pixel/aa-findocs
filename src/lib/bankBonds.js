@@ -102,17 +102,14 @@ export function computeBankBondsValueAt(transactions, asOfISO, bondBindings = {}
   for (const tx of sorted) {
     const ticker = resolvedTickerFor(tx, knownTickers, knownBondsByDescKey, bondBindings);
     if (!ticker) continue;
-    if (!positions[ticker]) positions[ticker] = { totalQty: 0, totalCost: 0, lastBuyDate: null, lastBuyNotes: null };
+    if (!positions[ticker]) positions[ticker] = { totalQty: 0, totalCost: 0, lastBuy: null };
     const pos = positions[ticker];
     const qty = Number(tx.qty) || 0;
     const price = Number(tx.price) || 0;
     if (tx.side === "buy") {
       pos.totalQty += qty;
       pos.totalCost += qty * price;
-      if (!pos.lastBuyDate || tx.date > pos.lastBuyDate) {
-        pos.lastBuyDate = tx.date;
-        pos.lastBuyNotes = tx.notes || "";
-      }
+      if (!pos.lastBuy || tx.date > pos.lastBuy.date) pos.lastBuy = tx;
     } else if (tx.side === "sell") {
       const avgBefore = pos.totalQty > 0 ? pos.totalCost / pos.totalQty : 0;
       pos.totalQty -= qty;
@@ -128,12 +125,13 @@ export function computeBankBondsValueAt(transactions, asOfISO, bondBindings = {}
     const avgCost = pos.totalCost / pos.totalQty;
     const totalCost = avgCost * pos.totalQty;
     let totalValue = totalCost;
-    if (pos.lastBuyNotes && pos.lastBuyDate) {
-      const couponM = pos.lastBuyNotes.match(/(\d+\.\d+)%/);
-      const maturityM = pos.lastBuyNotes.match(/\d{2}\/\d{2}\/\d{4}$/);
-      if (couponM && maturityM) {
-        const annualRate = parseFloat(couponM[1]) / 100;
-        const purchaseTs = new Date(pos.lastBuyDate + "T00:00:00").getTime();
+    if (pos.lastBuy) {
+      const { date, notes, couponRate, maturityDate } = pos.lastBuy;
+      const legacyCoupon = /\d{2}\/\d{2}\/\d{4}$/.test(notes || "") ? notes.match(/(\d+\.\d+)%/)?.[1] : null;
+      const coupon = legacyCoupon ?? (maturityDate ? couponRate : null);
+      if (coupon != null && Number.isFinite(Number(coupon))) {
+        const annualRate = Number(coupon) / 100;
+        const purchaseTs = new Date(date + "T00:00:00").getTime();
         const asOfTs = new Date(asOf + "T00:00:00").getTime();
         const daysSincePurchase = Math.max(0, (asOfTs - purchaseTs) / 86400000);
         totalValue = totalCost + totalCost * annualRate * (daysSincePurchase / 365);

@@ -22,7 +22,7 @@ import {
   parseFidelityCSV,
 } from "./lib/parsing.js";
 import { buildKnownBondsByDescKey, backfillBondMetadata, generateSyntheticBondTicker } from "../lib/bond-meta.js";
-import { hasTaxLinks, hasLinkedRebuys, hasBulkTaxClassConflict, hasExternalTaxReferences, validateImportedTaxLinks } from "./lib/taxLinkGuards.js";
+import { linkedHarvestSaleIds, hasTaxLinks, hasLinkedRebuys, hasBulkTaxClassConflict, hasExternalTaxReferences, validateImportedTaxLinks } from "./lib/taxLinkGuards.js";
 
 const FONT_DISPLAY = "'Fraunces', Georgia, serif";
 const FONT_MONO = "'JetBrains Mono', 'Geist Mono', monospace";
@@ -319,6 +319,12 @@ function fmtPrice(n, currency = "USD") {
     maximumFractionDigits: 2,
   }).format(n);
   return currency === "BRL" ? `R$ ${num}` : `$${num}`;
+}
+
+function transactionValue(qty, price) {
+  if (qty == null || qty === "" || price == null || price === "") return null;
+  const value = Number(qty) * Number(price);
+  return Number.isFinite(value) ? value : null;
 }
 
 // --- Styled primitives (kept minimal; reuse App.jsx tokens) ----------------
@@ -1443,6 +1449,9 @@ function TransactionTable({
     });
     const dir = sort.dir === "asc" ? 1 : -1;
     list.sort((a, b) => {
+      if (sort.col === "value") {
+        return ((transactionValue(a.qty, a.price) ?? 0) - (transactionValue(b.qty, b.price) ?? 0)) * dir;
+      }
       const ka = a[sort.col];
       const kb = b[sort.col];
       if (sort.col === "qty" || sort.col === "price" || sort.col === "fee") {
@@ -1845,7 +1854,7 @@ function TransactionTable({
       <table
         style={{
           width: "100%",
-          minWidth: 800,
+          minWidth: 900,
           borderCollapse: "collapse",
           fontFamily: FONT_MONO,
           fontSize: 11,
@@ -1861,6 +1870,7 @@ function TransactionTable({
           <col style={{ width: "110px" }} />
           <col style={{ width: "56px" }} />
           <col style={{ width: "80px" }} />
+          <col style={{ width: "104px" }} />
           <col style={{ width: "70px" }} />
           <col style={{ width: "auto" }} />
           <col style={{ width: "56px" }} />
@@ -1896,6 +1906,7 @@ function TransactionTable({
             {renderHeaderCell({ col: "assetClass", label: "Class" })}
             {renderHeaderCell({ col: "qty", label: "Qty", align: "right" })}
             {renderHeaderCell({ col: "price", label: "Price", align: "right" })}
+            {renderHeaderCell({ col: "value", label: "Value", align: "right" })}
             {renderHeaderCell({ col: "fee", label: "Fee", align: "right" })}
             {renderHeaderCell({ col: "notes", label: "Notes" })}
             <th
@@ -1914,7 +1925,7 @@ function TransactionTable({
           {visible.length === 0 ? (
             <tr>
               <td
-                colSpan={11}
+                colSpan={12}
                 style={{
                   padding: 32,
                   textAlign: "center",
@@ -1931,7 +1942,7 @@ function TransactionTable({
           ) : (
             visible.map((tx) => {
               const isBuy = tx.side === "buy";
-              const isRepurchase = isBuy && Boolean(tx.harvestRebuySaleId);
+              const isRepurchase = isBuy && linkedHarvestSaleIds(tx).length > 0;
               const taxLabel = tx.harvestSale ? "HARVEST" : isRepurchase ? "REPURCHASE" : "—";
               const cur = tx.currency || currencyForAssetClass(tx.assetClass) || "USD";
               const feeStr = tx.fee ? fmtPrice(tx.fee, cur) : "—";
@@ -2040,6 +2051,9 @@ function TransactionTable({
                         onKeyDown={onKey}
                         style={{ ...inputStyle, textAlign: "right" }}
                       />
+                    </td>
+                    <td style={{ ...cellStyle, paddingInline: 4, textAlign: "right", whiteSpace: "nowrap", fontSize: 10, color: T.textDim }}>
+                      {valuesHidden ? "••••" : fmtPrice(transactionValue(draft.qty, draft.price), currencyForAssetClass(draft.assetClass) || "USD")}
                     </td>
                     <td style={cellStyle}>
                       <input
@@ -2176,7 +2190,7 @@ function TransactionTable({
                     </span>
                   </td>
                   <td style={{ padding: "4px 2px" }}>
-                    <button type="button" disabled={busy || editingId != null} onClick={(event) => { event.stopPropagation(); onTaxEdit?.(tx.id); }} onDoubleClick={event => event.stopPropagation()} aria-label={`Tax details for ${tx.ticker} ${tx.date}${isRepurchase ? ", repurchase linked to a harvesting sale" : ""}${tx.harvestLots?.length ? ", sold lots linked" : ""}`} style={{ minHeight: 36, width: "100%", padding: "4px 2px", border: 0, borderRadius: 3, background: taxLabel !== "—" ? "rgba(201,169,97,.08)" : "transparent", color: taxLabel !== "—" || tx.harvestLots?.length ? T.gold : T.textFaint, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: FONT_MONO, fontSize: 9, cursor: "pointer" }}>
+                    <button type="button" disabled={busy || editingId != null} onClick={(event) => { event.stopPropagation(); onTaxEdit?.(tx.id); }} onDoubleClick={event => event.stopPropagation()} aria-label={`Tax details for ${tx.ticker} ${tx.date}${isRepurchase ? ", linked harvesting repurchase" : ""}${tx.harvestLots?.length ? ", sold lots linked" : ""}`} style={{ minHeight: 36, width: "100%", padding: "4px 2px", border: 0, borderRadius: 3, background: taxLabel !== "—" ? "rgba(201,169,97,.08)" : "transparent", color: taxLabel !== "—" || tx.harvestLots?.length ? T.gold : T.textFaint, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: FONT_MONO, fontSize: 9, cursor: "pointer" }}>
                       {taxLabel}
                       {!tx.harvestSale && tx.harvestLots?.length > 0 && <Link2 size={10} />}
                     </button>
@@ -2213,6 +2227,9 @@ function TransactionTable({
                     }}
                   >
                     {valuesHidden ? "••••" : fmtPrice(tx.price, cur)}
+                  </td>
+                  <td style={{ padding: "8px 4px", color: valuesHidden ? T.textFaint : T.text, textAlign: "right", whiteSpace: "nowrap", fontSize: 10 }}>
+                    {valuesHidden ? "••••" : fmtPrice(transactionValue(tx.qty, tx.price), cur)}
                   </td>
                   <td
                     style={{
@@ -2280,45 +2297,32 @@ function TransactionTable({
         {(() => {
           if (visible.length === 0) return null;
           let netQty = 0;
+          const totals = new Map();
           for (const tx of visible) {
             const q = Number(tx.qty) || 0;
             netQty += tx.side === "sell" ? -q : q;
+            const value = transactionValue(tx.qty, tx.price);
+            if (value != null) {
+              const currency = tx.currency || currencyForAssetClass(tx.assetClass) || "USD";
+              totals.set(currency, (totals.get(currency) ?? 0) + value);
+            }
           }
           const netColor = netQty < 0 ? T.red : T.green;
           const netStr = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 }).format(netQty);
+          const labelStyle = { padding: "6px 4px", fontSize: 9, letterSpacing: "0.12em", color: T.textFaint, textAlign: "right" };
+          const totalStyle = { padding: "6px 4px", textAlign: "right", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" };
           return (
             <tfoot>
               <tr style={{ borderTop: `1px solid ${T.border}` }}>
-                <td />
-                <td />
-                <td />
-                <td />
-                <td
-                  style={{
-                    padding: "6px 4px",
-                    fontFamily: FONT_MONO,
-                    fontSize: 9,
-                    letterSpacing: "0.12em",
-                    textTransform: "uppercase",
-                    color: T.textFaint,
-                  }}
-                >
-                  NET QTY
+                <th scope="row" colSpan={6} style={labelStyle}>NET QTY</th>
+                <td style={{ ...totalStyle, color: netColor }}>{netStr}</td>
+                <th scope="row" style={labelStyle}>TOTAL VALUE</th>
+                <td style={{ ...totalStyle, color: valuesHidden ? T.textFaint : T.text }}>
+                  {valuesHidden ? "••••" : [...totals].sort(([a], [b]) => b.localeCompare(a)).map(([currency, value]) => (
+                    <div key={currency}>{fmtPrice(value, currency)}</div>
+                  ))}
                 </td>
-                <td
-                  style={{
-                    padding: "6px 4px",
-                    textAlign: "right",
-                    fontFamily: FONT_MONO,
-                    fontSize: 11,
-                    color: netColor,
-                    fontWeight: 600,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {netStr}
-                </td>
-                <td colSpan={4} />
+                <td colSpan={3} />
               </tr>
             </tfoot>
           );
@@ -2369,13 +2373,13 @@ function TransactionTable({
 
 // CSV export
 function transactionsToCSV(transactions) {
-  const headers = ["id", "date", "side", "ticker", "qty", "price", "assetClass", "fee", "notes", "harvestSale", "harvestRebuySaleId", "harvestLots"];
+  const headers = ["id", "date", "side", "ticker", "qty", "price", "assetClass", "fee", "notes", "harvestSale", "harvestRebuySaleId", "harvestLots", "harvestRebuySaleIds", "couponRate", "maturityDate", "shortName", "source"];
   const lines = [headers.join(",")];
   for (const t of transactions) {
     const row = headers.map((h) => {
       const v = t[h];
       if (v === null || v === undefined) return "";
-      const s = h === "harvestLots" ? JSON.stringify(v) : String(v);
+      const s = h === "harvestLots" || h === "harvestRebuySaleIds" ? JSON.stringify(v) : String(v);
       if (s.includes(",") || s.includes('"') || s.includes("\n")) {
         return `"${s.replace(/"/g, '""')}"`;
       }
@@ -5544,14 +5548,16 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
       // Merge selected staged trades into live, deduped by dupKey. `rawFields`
       // / `feedQtyField` / `feedPriceField` are a staging-only diagnostic (see
       // collectRawFields in lib/simplefin-map.js) -- stripped here so live
-      // transactions stay clean; `simplefinId` is kept (still needed for
-      // dedupe on future syncs).
+      // transactions stay clean. Keep `simplefinId` for future dedupe and
+      // leave the staging descriptions out of the live Notes field.
       const liveKeys = new Set(transactions.map(dupKey));
       const toAdd = selected
         .filter((t) => !liveKeys.has(dupKey(t)))
-        .map(({ rawFields, feedQtyField, feedPriceField, ...rest }) => rest);
+        .map(({ rawFields, feedQtyField, feedPriceField, ...rest }) =>
+          rest.source === "simplefin" ? { ...rest, notes: "" } : rest
+        );
       const nextTx = [...transactions, ...toAdd];
-      await persist(nextTx);
+      if (!(await persist(nextTx))) return;
       // Only remove the approved rows from staging — leaves unchecked trades
       // (and the income/balance/unmapped sections) untouched.
       const remaining = pendingFid.filter((t) => !pendingFidChecked.has(keyOf(t)));
@@ -5781,7 +5787,9 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
     }
     // A marker on an unlinked sale must not follow it when changed to a buy.
     if (old && old.side !== tx.side) {
-      tx = tx.side === "buy" ? { ...tx, harvestSale: false, harvestLots: [] } : { ...tx, harvestRebuySaleId: "" };
+      tx = tx.side === "buy"
+        ? { ...tx, harvestSale: false, harvestLots: [] }
+        : { ...tx, harvestRebuySaleIds: [], harvestRebuySaleId: "" };
     }
     const next = transactions.map((t) => (t.id === tx.id ? tx : t));
     await persist(next);

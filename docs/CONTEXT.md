@@ -1,5 +1,13 @@
 # CONTEXT.md — aa-findocs
 
+## Valor das transações e recompras com várias vendas (v1.33.0)
+
+**Value** aparece depois de **Price** na tabela de Transactions e calcula quantidade × preço, sem taxa. O rodapé soma as linhas visíveis por moeda após aplicar os filtros. A máscara cobre os valores individuais e totais.
+
+O editor **Tax** de compras permite selecionar várias vendas **HARVEST** do mesmo ticker e moeda, na data da compra ou antes. O cálculo de aportes aplica os saldos líquidos das vendas selecionadas da mais antiga para a mais recente até cobrir o custo da recompra. Só o excedente entra em Contributions e consome o orçamento de aporte do Rebalance Dynamic. Vínculos antigos de venda única carregam como uma seleção, e o CSV preserva vínculos antigos e múltiplos.
+
+Ao aprovar uma operação do SimpleFin, o livro de transações grava **Notes** em branco. As descrições de reconciliação ficam disponíveis na fila de aprovação. Para Bank Bonds, cupom, vencimento e emissor ficam nos campos próprios e acompanham a exportação CSV. O cálculo de juros também lê o formato histórico em **Notes**.
+
 ## Selo REPURCHASE em Transactions (v1.32.1)
 
 Na coluna **Tax**, compras vinculadas a uma venda marcada como **HARVEST** do mesmo ticker exibem **REPURCHASE**. Toque na célula para escolher, consultar ou remover a venda associada em **Funded by harvesting sale**. Contributions desconta da compra até o saldo líquido disponível da venda. O Rebalance Dynamic usa o saldo de aporte calculado com esse desconto.
