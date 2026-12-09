@@ -25,3 +25,13 @@ assert.match(validateImportedTaxLinks(rows.filter(tx => tx.id !== 'sale')), /mis
 assert.match(validateImportedTaxLinks(rows.map(tx => tx.id === 'rebuy' ? { ...tx, currency: 'BRL' } : tx)), /incompatible ticker, currency or date/);
 assert.match(validateImportedTaxLinks(rows.map(tx => tx.id === 'sale' ? { ...tx, harvestLots: [{ buyId: 'lot', qty: 11 }] } : tx)), /exceed/);
 assert.match(validateImportedTaxLinks(rows.map(tx => tx.id === 'sale' ? { ...tx, harvestSale: false } : tx)), /matching harvesting sale/);
+
+const secondSale = { ...rows[1], id: 'second-sale', date: '2026-02-02', harvestLots: [] };
+const multiBuy = { ...rows[2], harvestRebuySaleIds: ['sale', secondSale.id] };
+const multiRows = [rows[0], rows[1], secondSale, multiBuy];
+assert.equal(validateImportedTaxLinks(multiRows), null);
+assert.equal(hasLinkedRebuys(secondSale, multiRows), true);
+assert.equal(hasExternalTaxReferences(multiRows, [secondSale.id]), true);
+assert.equal(hasBulkTaxClassConflict(multiRows, [secondSale.id], 'BRA Stocks'), true);
+assert.match(validateImportedTaxLinks(multiRows.filter(tx => tx.id !== secondSale.id)), /matching harvesting sale/);
+assert.match(validateImportedTaxLinks([...multiRows.slice(0, -1), { ...multiBuy, harvestRebuySaleIds: ['sale', 'sale'] }]), /more than once/);

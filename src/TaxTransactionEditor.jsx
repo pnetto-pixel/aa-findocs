@@ -4,26 +4,25 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { currencyForAssetClass } from "./lib/parsing.js";
+import { isEligibleHarvestSale, linkedHarvestSaleIds } from "./lib/taxLinkGuards.js";
 
 const T = { bg: "#0b0d10", card: "#13161b", border: "#222831", text: "#ece8e0", dim: "#8a8f99", gold: "#c9a961", red: "#e88c8c" };
 const amountFormatter = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const MONO = "'JetBrains Mono', monospace";
 const currencyOf = tx => tx.currency || currencyForAssetClass(tx.assetClass);
-const tickerOf = tx => String(tx.ticker || "").trim().toUpperCase();
 
 // A focused editor for fiscal metadata. Ordinary transaction fields stay in
 // the existing inline editor, and the parent validates the complete ledger.
 export default function TaxTransactionEditor({ transaction, transactions, onSave, onClose, busy, valuesHidden }) {
   const [harvestSale, setHarvestSale] = useState(!!transaction.harvestSale);
-  const [saleId, setSaleId] = useState(transaction.harvestRebuySaleId || "");
+  const [saleIds, setSaleIds] = useState(() => new Set(linkedHarvestSaleIds(transaction)));
   const [lotQty, setLotQty] = useState(() => Object.fromEntries((transaction.harvestLots || []).map(lot => [lot.buyId, String(lot.qty)])));
   const [error, setError] = useState("");
   const dialogRef = useRef(null);
   const isSale = transaction.side === "sell";
   const currency = currencyOf(transaction);
-  const match = tx => tickerOf(tx) === tickerOf(transaction) && currencyOf(tx) === currency && tx.date <= transaction.date;
   const lots = saleLotOptions(transactions, transaction);
-  const sales = transactions.filter(tx => tx.side === "sell" && tx.harvestSale && match(tx)).sort((a, b) => b.date.localeCompare(a.date));
+  const sales = transactions.filter(tx => tx.id && isEligibleHarvestSale(transaction, tx)).sort((a, b) => b.date.localeCompare(a.date));
   const selectable = lots.filter(lot => lot.available > 1e-8);
   const allFull = selectable.length > 0 && selectable.every(lot => Math.abs(Number(lotQty[lot.id] || 0) - lot.available) < 1e-8);
   const anySelected = lots.some(lot => Number(lotQty[lot.id]) > 0);
@@ -34,6 +33,15 @@ export default function TaxTransactionEditor({ transaction, transactions, onSave
   function selectAll(checked) {
     setError("");
     setLotQty(Object.fromEntries(lots.map(lot => [lot.id, checked && lot.available > 1e-8 ? String(lot.available) : ""])));
+  }
+  function toggleSale(id, checked) {
+    setError("");
+    setSaleIds(previous => {
+      const next = new Set(previous);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   }
   const allocated = Object.values(lotQty).reduce((sum, value) => sum + (Number(value) || 0), 0);
   const money = (value, signed = false) => valuesHidden ? "••••" : value == null || !Number.isFinite(Number(value)) ? "—" : `${value < 0 ? "−" : signed && value > 0 ? "+" : ""}${currency === "BRL" ? "R$" : "$"}${amountFormatter.format(Math.abs(Number(value)))}`;
@@ -69,7 +77,9 @@ export default function TaxTransactionEditor({ transaction, transactions, onSave
       allocations.push({ buyId, qty });
     }
     if (isSale && allocations.reduce((sum, lot) => sum + lot.qty, 0) > Number(transaction.qty) + 1e-8) { setError("Selected lots exceed the recorded sale quantity."); return; }
-    const patch = isSale ? { harvestSale, harvestLots: allocations } : { harvestRebuySaleId: saleId };
+    const patch = isSale
+      ? { harvestSale, harvestLots: allocations }
+      : { harvestRebuySaleIds: [...saleIds], harvestRebuySaleId: "" };
     const result = await onSave(transaction.id, patch);
     if (result) setError(result);
     else onClose();
@@ -105,14 +115,17 @@ export default function TaxTransactionEditor({ transaction, transactions, onSave
             </div>;
           })}
           {allocated < Number(transaction.qty) && <div style={{ color: T.dim, fontSize: 10, marginTop: 8 }}>Unlinked shares <InfoHelp title="Unlinked shares">Link the sold quantity to its purchase lots to identify which shares remain. Unlinked shares leave remaining lots uncertain.</InfoHelp></div>}
-        </> : <div style={{ marginTop: 18 }}>
-          <label htmlFor="tax-rebuy-sale" style={{ display: "block", color: T.dim, fontSize: 11, marginBottom: 8 }}>Funded by harvesting sale</label>
-          <select id="tax-rebuy-sale" value={saleId} disabled={busy} onChange={event => setSaleId(event.target.value)} style={{ ...controlStyle, width: "100%" }}>
-            <option value="">None</option>
-            {sales.map(sale => <option key={sale.id} value={sale.id}>{sale.date} · {sale.qty} · {money(Math.max(0, sale.qty * sale.price - (sale.fee || 0)))}</option>)}
-          </select>
+        </> : <fieldset disabled={busy} style={{ margin: "18px 0 0", padding: 0, minWidth: 0, border: 0 }}>
+          <legend style={{ color: T.dim, fontSize: 11, padding: "0 0 8px" }}>Funded by harvesting sales</legend>
+          {sales.map(sale => (
+            <label key={sale.id} style={{ minHeight: 44, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, borderTop: `1px solid ${T.border}`, fontSize: 11, cursor: "pointer" }}>
+              <input type="checkbox" checked={saleIds.has(sale.id)} disabled={busy} onChange={event => toggleSale(sale.id, event.target.checked)} style={{ accentColor: T.gold }} />
+              <span style={{ flex: 1 }}>{sale.date} · {sale.qty}</span>
+              <span style={{ whiteSpace: "nowrap" }}>{money(Math.max(0, sale.qty * sale.price - (sale.fee || 0)))}</span>
+            </label>
+          ))}
           {sales.length === 0 && <div style={{ color: T.dim, fontSize: 10, marginTop: 8 }}>No earlier harvesting sale for this ticker.</div>}
-        </div>}
+        </fieldset>}
         {error && <div role="alert" style={{ color: T.red, fontSize: 11, marginTop: 12, lineHeight: 1.5 }}>{error}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 18 }}>
           <button type="button" onClick={onClose} disabled={busy} style={controlStyle}>Cancel</button>

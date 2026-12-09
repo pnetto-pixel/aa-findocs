@@ -78,6 +78,16 @@ await test('(b) never overwrites a field that already has a value', () => {
   assert.equal(tx.notes, 'pre-existing note, do not touch');
 });
 
+await test('SimpleFin backfill keeps notes blank while preserving coupon accrual', () => {
+  const original = [{ date: '2025-01-01', side: 'buy', ticker: CUSIP, assetClass: 'Bank Bonds',
+    qty: 1, price: 1000, currency: 'USD', source: 'simplefin', notes: '' }];
+  const [bond] = backfillBondMetadata(original, CUSIP, HOLDING_DESC);
+  assert.equal(bond.notes, '');
+  assert.equal(bond.couponRate, 4.2);
+  assert.equal(bond.maturityDate, '2030-07-08');
+  assert.equal(computeBankBondsValueAt([bond], '2026-01-01').total, 1042);
+});
+
 await test('(c) no-op (same reference) when the holding description does not parse', () => {
   const blindBuy = {
     id: 'buy-3',

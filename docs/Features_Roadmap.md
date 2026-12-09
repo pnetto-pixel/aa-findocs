@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Melhorias em Transactions (v1.33.0):** coluna Value e totais filtrados por moeda, Notes em branco nas novas operações do SimpleFin e suporte a várias vendas HARVEST do mesmo ticker por recompra.
+
 - **REPURCHASE em Transactions (v1.32.1):** a coluna Tax identifica compras vinculadas a uma venda HARVEST do mesmo ticker. A célula abre o editor da venda associada.
 
 - **Dynamic Ex-DELL sequencial (v1.32.0):** uma ordem de até US$ 2.000 por ticker seguindo os deltas atuais do AA, inclusive os positivos quando houver saldo.

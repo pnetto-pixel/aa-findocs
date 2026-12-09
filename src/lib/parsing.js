@@ -329,6 +329,22 @@ function parseRow(row, defaultCurrency = "USD", knownClassByTicker = null, opts 
     errors.push("harvestSale: expected true or false");
   }
 
+  let harvestRebuySaleIds;
+  if (String(row.harvestRebuySaleIds ?? "").trim()) {
+    try {
+      const ids = JSON.parse(row.harvestRebuySaleIds);
+      if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id.trim())) throw new Error("invalid sale IDs");
+      harvestRebuySaleIds = ids.map(id => id.trim());
+    } catch {
+      errors.push("harvestRebuySaleIds: expected a JSON array of sale IDs");
+    }
+  }
+
+  const couponText = String(row.couponRate ?? "").trim();
+  const couponRate = couponText ? Number(couponText) : null;
+  const maturityDate = parseDate(row.maturityDate).value;
+  const shortName = String(row.shortName ?? "").trim();
+
   if (errors.length > 0) {
     return { ok: false, tx: null, errors, ambiguous, needsAssetClass, classFromHistory, rawNumbers };
   }
@@ -351,9 +367,14 @@ function parseRow(row, defaultCurrency = "USD", knownClassByTicker = null, opts 
       currency,
       fee: fee.value || 0,
       notes: String(row.notes || "").trim(),
+      ...(Number.isFinite(couponRate) && { couponRate }),
+      ...(maturityDate && { maturityDate }),
+      ...(shortName && { shortName }),
+      ...(String(row.source ?? "").trim().toLowerCase() === "simplefin" && { source: "simplefin" }),
       ...(["true", "1"].includes(rawHarvestSale) && { harvestSale: true }),
       ...(harvestLots && { harvestLots }),
       ...(String(row.harvestRebuySaleId || "").trim() && { harvestRebuySaleId: String(row.harvestRebuySaleId).trim() }),
+      ...(harvestRebuySaleIds && { harvestRebuySaleIds }),
       createdAt: new Date().toISOString(),
     },
   };
@@ -382,6 +403,7 @@ const HEADER_ALIASES = {
   harvestSale: ["harvestsale"],
   harvestLots: ["harvestlots"],
   harvestRebuySaleId: ["harvestrebuysaleid"],
+  harvestRebuySaleIds: ["harvestrebuysaleids"],
   date: ["date", "data", "dt"],
   side: ["side", "tipo", "operacao", "operation", "type"],
   ticker: ["ticker", "symbol", "ativo", "asset", "papel"],
@@ -390,6 +412,10 @@ const HEADER_ALIASES = {
   assetClass: ["assetclass", "asset class", "class", "classe", "categoria"],
   fee: ["fee", "fees", "taxa", "tarifa", "corretagem"],
   notes: ["notes", "note", "obs", "observacao", "observação", "memo"],
+  couponRate: ["couponrate"],
+  maturityDate: ["maturitydate"],
+  shortName: ["shortname"],
+  source: ["source"],
 };
 
 function detectHeaderMap(firstRow) {

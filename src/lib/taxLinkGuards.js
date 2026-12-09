@@ -2,15 +2,30 @@
 // the target of a link on another transaction.
 import { currencyForAssetClass } from './parsing.js';
 
+const ticker = tx => String(tx.ticker || '').trim().toUpperCase();
+const currency = tx => tx.currency || currencyForAssetClass(tx.assetClass);
+
+export function linkedHarvestSaleIds(transaction) {
+  if (Array.isArray(transaction.harvestRebuySaleIds)) return transaction.harvestRebuySaleIds;
+  return transaction.harvestRebuySaleId ? [transaction.harvestRebuySaleId] : [];
+}
+
+export function isEligibleHarvestSale(buy, sale) {
+  if (buy.side !== 'buy' || sale?.side !== 'sell' || sale.harvestSale !== true) return false;
+  const buyTicker = ticker(buy);
+  const buyCurrency = currency(buy);
+  return Boolean(buyTicker && buyTicker === ticker(sale) && buyCurrency && buyCurrency === currency(sale) &&
+    buy.date && sale.date && sale.date <= buy.date);
+}
+
 export function hasTaxLinks(transaction, transactions) {
   if (!transaction) return false;
-  if (transaction.harvestRebuySaleId || transaction.harvestLots?.length) return true;
-  return transactions.some((other) => other.id !== transaction.id &&
-    (other.harvestRebuySaleId === transaction.id || (other.harvestLots || []).some((lot) => lot.buyId === transaction.id)));
+  if (linkedHarvestSaleIds(transaction).length || transaction.harvestLots?.length) return true;
+  return hasExternalTaxReferences(transactions, [transaction.id]);
 }
 
 export function hasLinkedRebuys(transaction, transactions) {
-  return transactions.some((tx) => tx.id !== transaction.id && tx.harvestRebuySaleId === transaction.id);
+  return transactions.some(tx => tx.id !== transaction.id && linkedHarvestSaleIds(tx).includes(transaction.id));
 }
 
 // Class changes can change both currency and contribution rules (Bank Bonds),
@@ -23,7 +38,7 @@ export function hasBulkTaxClassConflict(transactions, ids, nextClass) {
 export function hasExternalTaxReferences(transactions, ids) {
   const selected = new Set(ids);
   return transactions.some((tx) => !selected.has(tx.id) &&
-    (selected.has(tx.harvestRebuySaleId) || (tx.harvestLots || []).some((lot) => selected.has(lot.buyId))));
+    (linkedHarvestSaleIds(tx).some(id => selected.has(id)) || (tx.harvestLots || []).some((lot) => selected.has(lot.buyId))));
 }
 
 // Validate links against the complete post-import list: users can deselect
@@ -32,12 +47,11 @@ export function hasExternalTaxReferences(transactions, ids) {
 export function validateImportedTaxLinks(transactions) {
   const byId = new Map(transactions.map(tx => [tx.id, tx]));
   const allocated = new Map();
-  const ticker = tx => String(tx.ticker || '').trim().toUpperCase();
-  const currency = tx => tx.currency || currencyForAssetClass(tx.assetClass);
   for (const tx of transactions) {
-    if (tx.harvestRebuySaleId) {
-      const sale = byId.get(tx.harvestRebuySaleId);
-      if (tx.side !== 'buy' || !sale || sale.side !== 'sell' || !sale.harvestSale || !ticker(tx) || ticker(tx) !== ticker(sale) || !currency(tx) || currency(tx) !== currency(sale) || !tx.date || !sale.date || sale.date > tx.date) return 'A linked repurchase is missing its matching harvesting sale or has incompatible ticker, currency or date.';
+    const saleIds = linkedHarvestSaleIds(tx);
+    if (new Set(saleIds).size !== saleIds.length) return 'A repurchase references the same harvesting sale more than once.';
+    if (saleIds.some(id => !isEligibleHarvestSale(tx, byId.get(id)))) {
+      return 'A linked repurchase is missing its matching harvesting sale or has incompatible ticker, currency or date.';
     }
     if (!tx.harvestLots?.length) continue;
     if (tx.side !== 'sell') return 'Only sales can have lot allocations.';
