@@ -1,8 +1,8 @@
 # CONTEXT.md — aa-findocs
 
-## Última ordem e mínimo de Bank Bonds (v1.33.2)
+## Última ordem e mínimo de Bank Bonds (v1.33.3)
 
-A última ordem em ações ou ETFs pode arredondar para a próxima unidade inteira se o saldo da quinzena não for divisível pelo preço. O gasto projetado deve caber no saldo mensal de Contributions mais US$ 100, incluindo as compras sugeridas anteriores, sem ultrapassar US$ 2.000 por ticker. A tolerância vale no total do mês. A fila encerra ao completar a última ordem parcial. Uma ordem de Bank Bonds por valor exige pelo menos US$ 1.000 tanto no Dynamic quanto no Standard. O mínimo específico do instrumento pode ser maior. No Dynamic, a denominação configurada é aplicada antes de validar o mínimo.
+A última ordem em ações ou ETFs pode arredondar para a próxima unidade inteira se o saldo da quinzena não for divisível pelo preço. O gasto projetado deve caber no saldo mensal de Contributions mais US$ 150, incluindo as compras sugeridas anteriores, sem ultrapassar US$ 2.000 por ticker. A tolerância vale no total do mês. A fila encerra ao completar a última ordem parcial. Uma ordem de Bank Bonds por valor exige pelo menos US$ 1.000 tanto no Dynamic quanto no Standard. O mínimo específico do instrumento pode ser maior. No Dynamic, a denominação configurada é aplicada antes de validar o mínimo.
 
 ## Valor das transações e recompras com várias vendas (v1.33.0)
 
