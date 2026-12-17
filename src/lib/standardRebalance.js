@@ -1,3 +1,5 @@
+import { bankBondMinimumUSD } from "./rebalanceBudget.js";
+
 // Rebalance: per-asset purchase target in dollars. Whole-share buys aim for the
 // integer quantity closest to this, within +/-10%; outside that band, the largest
 // quantity that stays at or under the target.
@@ -78,7 +80,7 @@ export function standardRebalance({ holdings, totalValue, cash, fundingSource, u
     if (c.holding.manualMode === "value") {
       // No share price: suggest the exact dollar amount, no band/floor.
       const allocDollars = Math.min(PER_ASSET_TARGET, c.gap, remainingCash);
-      if (allocDollars <= 0) continue;
+      if (allocDollars <= 0 || (c.holding.assetClass === "Bank Bonds" && allocDollars < bankBondMinimumUSD(c.holding))) continue;
       suggestions.push({
         holding: c.holding,
         currentValue: c.currentValue,

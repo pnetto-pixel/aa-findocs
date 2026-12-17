@@ -4,6 +4,8 @@
 
 ## ✅ Concluídos
 
+- **Rebalance (v1.33.2):** o Dynamic pode arredondar a última ordem de ações para cima com tolerância de até US$ 100 sobre a meta mensal. Bank Bonds por valor têm mínimo de US$ 1.000 nos dois modos.
+
 - **Total Value líquido (v1.33.1):** o rodapé de Transactions subtrai as vendas das compras por moeda e segue os filtros da tabela.
 
 - **Melhorias em Transactions (v1.33.0):** coluna Value e totais filtrados por moeda, Notes em branco nas novas operações do SimpleFin e suporte a várias vendas HARVEST do mesmo ticker por recompra.

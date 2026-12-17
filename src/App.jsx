@@ -3020,6 +3020,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     ? contributionBudgetForDate(contributionSnapshot.snapshot, transactions, rebalanceFx, contributionDate) : null,
     [contributionSnapshot.snapshot, contributionSnapshot.phase, transactionPhase, transactions, rebalanceFx, contributionDate]);
   const budgetCents = contributionPlan ? dollarsToBudgetCents(contributionPlan.currentRemaining) : null;
+  const monthRemainingCents = contributionPlan ? dollarsToBudgetCents(contributionPlan.monthRemaining) : null;
   const dynamicError = settings.phase !== "ready" ? null
     : transactionPhase !== "ready" ? transactionPhase === "loading"
       ? "Loading transaction history…" : "Transaction history is unavailable. Refresh to evaluate recommendations."
@@ -3033,10 +3034,10 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   const dynamicResult = useMemo(() => {
     if (!dynamicOpen || settings.phase !== "ready" || dynamicError || !budgetCents) return null;
     return suggestContributionPurchases(exDell, {
-      budgetCents, excludeTickers: preferences.excludeTickers,
+      budgetCents, monthRemainingCents, excludeTickers: preferences.excludeTickers,
       excludeClasses: preferences.excludeClasses, warnings: washProtection ? washWarnings : {},
     });
-  }, [dynamicOpen, settings.phase, dynamicError, exDell, budgetCents, preferences.excludeTickers,
+  }, [dynamicOpen, settings.phase, dynamicError, exDell, budgetCents, monthRemainingCents, preferences.excludeTickers,
     preferences.excludeClasses, washProtection, washWarnings]);
   const isDynamic = strategy === "dynamic";
   const orders = isDynamic ? dynamicResult?.orders ?? [] : standardOrders;
@@ -4713,8 +4714,8 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                       Eligible assets follow their current delta in Ex-DELL Asset Allocation, lowest first. Each gets one order of up to $2,000 before moving to the next, including assets at or above target if budget remains. Cash is excluded from purchases.
                       {dynamicResult && <>
                         <p>Period budget: {maskMoney(budgetCents / 100, valuesHidden)}<br />
-                          Unused: {maskMoney((budgetCents - dynamicResult.spent) / 100, valuesHidden)}</p>
-                        Whole shares and fixed-income minimums or denominations can leave part of the budget unused.
+                          {dynamicResult.spent > budgetCents ? "Above period budget" : "Unused"}: {maskMoney(Math.abs(budgetCents - dynamicResult.spent) / 100, valuesHidden)}</p>
+                        The final stock or ETF order can round up to the next whole share if projected monthly investment stays within $100 above the monthly target. Bank Bonds require a minimum purchase of $1,000.
                       </>}
                     </InfoHelp>}
                   </div>
@@ -4728,7 +4729,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                           Purchase budget <span style={{ color: T.textFaint }}>(optional)</span>
                         </label>
                         <InfoHelp title="Standard rebalance">
-                          Standard targets about ${PER_ASSET_TARGET.toLocaleString()} per asset in whole shares. BRA Fixed Income and Bank Bonds use dollar amounts. Enter a budget to cap total purchases.
+                          Standard targets about ${PER_ASSET_TARGET.toLocaleString()} per asset in whole shares. BRA Fixed Income and Bank Bonds use dollar amounts. Bank Bonds require at least $1,000. Enter a budget to cap total purchases.
                         </InfoHelp>
                       </div>
                       <Input id="standard-purchase-budget" aria-label="Standard purchase budget" type={valuesHidden ? "password" : "text"}

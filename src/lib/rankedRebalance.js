@@ -1,13 +1,18 @@
 import { classKey, isValueHolding, tickerKey, withoutAllocationCash } from "./holdingsAllocation.js";
 
+import { bankBondMinimumUSD } from "./rebalanceBudget.js";
+
+const MONTHLY_ROUNDING_CENTS = 10_000;
 const MAX_ORDER_CENTS = 200_000;
 const valueClasses = new Set(["bank bonds", "bra fixed income"]);
 const ceilCents = amount => Math.ceil(Number(amount) * 100 - 1e-8);
 const assetKey = row => row.ticker ? "ticker:" + row.ticker : "holding:" + row.id;
 
 export function suggestContributionPurchases(allocation, settings) {
-  const { budgetCents, excludeTickers = [], excludeClasses = [], warnings = {} } = settings;
+  const { budgetCents, monthRemainingCents, excludeTickers = [], excludeClasses = [], warnings = {} } = settings;
   if (!allocation.complete || !allocation.targetSum || !Number.isSafeInteger(budgetCents) || budgetCents < 0) return null;
+  const monthlyCeiling = Number.isSafeInteger(monthRemainingCents) && monthRemainingCents >= budgetCents
+    ? monthRemainingCents + MONTHLY_ROUNDING_CENTS : budgetCents;
   const excludedTickers = new Set(excludeTickers.map(tickerKey));
   const excludedClasses = new Set(excludeClasses.map(classKey));
   const assets = new Map();
@@ -36,17 +41,24 @@ export function suggestContributionPurchases(allocation, settings) {
   const invested = withoutAllocationCash(allocation);
   for (const { row, target, value } of queue) {
     const remaining = Math.min(MAX_ORDER_CENTS, budgetCents - spent);
-    if (remaining === 0) break;
+    if (remaining <= 0) break;
     const valueOnly = isValueHolding(row.holding);
     const increment = Number(row.holding.purchaseIncrementUSD);
     const unit = valueOnly ? (increment > 0 ? ceilCents(increment) : 1) : ceilCents(row.sharePrice);
     if (!Number.isSafeInteger(unit) || unit <= 0) continue;
-    const qty = Math.floor(remaining / unit);
+    let qty = Math.floor(remaining / unit);
+    const nextLotCost = (qty + 1) * unit;
+    if (!valueOnly && remaining % unit !== 0 && nextLotCost <= MAX_ORDER_CENTS &&
+        spent + nextLotCost <= monthlyCeiling) qty++;
+
     const cost = qty * unit;
-    if (!qty || (valueOnly && cost < ceilCents(row.holding.purchaseMinimumUSD || 0))) continue;
+    const minimum = row.classId === "bank bonds" ? bankBondMinimumUSD(row.holding) : row.holding.purchaseMinimumUSD || 0;
+    if (!qty || (valueOnly && cost < ceilCents(minimum))) continue;
     spent += cost;
     orders.push({ holding: row.holding, deltaShares: valueOnly ? null : qty, deltaDollars: cost / 100,
       targetWeight: target * allocation.targetSum / invested.targetSum, valueAfter: value + cost / 100 });
+    // Finish at the first order that consumes the period budget or was trimmed by it.
+    if (spent >= budgetCents || qty < Math.floor(MAX_ORDER_CENTS / unit)) break;
   }
   return { spent, orders: orders.map(({ valueAfter, ...order }) => ({
     ...order, projectedWeight: valueAfter / (invested.total + spent / 100),
