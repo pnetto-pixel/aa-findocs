@@ -1,5 +1,7 @@
 import { classKey, isValueHolding, tickerKey, withoutAllocationCash } from "./holdingsAllocation.js";
 
+import { bankBondMinimumUSD } from "./rebalanceBudget.js";
+
 const MAX_ORDER_CENTS = 200_000;
 const valueClasses = new Set(["bank bonds", "bra fixed income"]);
 const ceilCents = amount => Math.ceil(Number(amount) * 100 - 1e-8);
@@ -43,10 +45,14 @@ export function suggestContributionPurchases(allocation, settings) {
     if (!Number.isSafeInteger(unit) || unit <= 0) continue;
     const qty = Math.floor(remaining / unit);
     const cost = qty * unit;
-    if (!qty || (valueOnly && cost < ceilCents(row.holding.purchaseMinimumUSD || 0))) continue;
+    const minimum = row.classId === "bank bonds" ? bankBondMinimumUSD(row.holding) : row.holding.purchaseMinimumUSD || 0;
+    if (!qty || (valueOnly && cost < ceilCents(minimum))) continue;
     spent += cost;
     orders.push({ holding: row.holding, deltaShares: valueOnly ? null : qty, deltaDollars: cost / 100,
       targetWeight: target * allocation.targetSum / invested.targetSum, valueAfter: value + cost / 100 });
+    // The budget trimmed this order below its normal size. Leave the
+    // rounding remainder unused instead of opening further orders with it.
+    if (qty < Math.floor(MAX_ORDER_CENTS / unit)) break;
   }
   return { spent, orders: orders.map(({ valueAfter, ...order }) => ({
     ...order, projectedWeight: valueAfter / (invested.total + spent / 100),

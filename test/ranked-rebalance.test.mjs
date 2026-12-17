@@ -95,3 +95,32 @@ test("the ranking uses the current Ex-DELL AA including Cash, independent of the
   const plan = ranked(exDellAllocation(holdings), {budgetCents:200000});
   assert.deepEqual(buys(plan), {A:2000});
 });
+
+test("budget-limited NVO order ends the queue, including at the exact 15-share boundary", () => {
+  const holdings = [
+    ["NFLX", 59.60], ["ACN", 220.90], ["GOOGL", 266], ["NVO", 39.61], ["ITUB", 6.53],
+  ].map(([ticker, price], i) => ({ id: ticker, ticker, type: "auto", assetClass: "Stocks", qty: 0, price, target: 10 - i }));
+  holdings.push({ id: "bond", type: "manual", manualMode: "value", manualValue: 500, assetClass: "Bank Bonds", target: 1 });
+  const allocation = exDellAllocation(holdings);
+  for (const [budgetCents, qty] of [[640640, 14], [641104, 14], [641105, 15]]) {
+    const plan = ranked(allocation, { budgetCents });
+    assert.deepEqual(plan.orders.map(o => [o.holding.ticker, o.deltaShares]), [
+      ["NFLX", 33], ["ACN", 9], ["GOOGL", 7], ["NVO", qty],
+    ]);
+    assert.equal(plan.spent, 581690 + qty * 3961);
+    assert.ok(plan.spent <= budgetCents);
+  }
+});
+
+test("Bank Bonds honor the $1,000 floor, higher instrument minimum and increments", () => {
+  const bond = { id: "bond", type: "manual", manualMode: "value", manualValue: 100, assetClass: "Bank Bonds", target: 100 };
+  const spent = (budgetCents, overrides = {}) =>
+    ranked(exDellAllocation([{ ...bond, ...overrides }]), { budgetCents }).spent;
+  assert.equal(spent(231), 0);
+  assert.equal(spent(99999, { purchaseMinimumUSD: 250 }), 0);
+  assert.equal(spent(100000), 100000);
+  assert.equal(spent(100001), 100001);
+  assert.equal(spent(100000, { purchaseMinimumUSD: 1200 }), 0);
+  assert.equal(spent(119999, { purchaseIncrementUSD: 300 }), 0);
+  assert.equal(spent(120000, { purchaseIncrementUSD: 300 }), 120000);
+});

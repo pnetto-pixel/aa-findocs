@@ -4714,7 +4714,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                       {dynamicResult && <>
                         <p>Period budget: {maskMoney(budgetCents / 100, valuesHidden)}<br />
                           Unused: {maskMoney((budgetCents - dynamicResult.spent) / 100, valuesHidden)}</p>
-                        Whole shares and fixed-income minimums or denominations can leave part of the budget unused.
+                        The rounding remainder of the final budget-limited order stays unused. Bank Bonds require a minimum purchase of $1,000.
                       </>}
                     </InfoHelp>}
                   </div>
@@ -4728,7 +4728,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                           Purchase budget <span style={{ color: T.textFaint }}>(optional)</span>
                         </label>
                         <InfoHelp title="Standard rebalance">
-                          Standard targets about ${PER_ASSET_TARGET.toLocaleString()} per asset in whole shares. BRA Fixed Income and Bank Bonds use dollar amounts. Enter a budget to cap total purchases.
+                          Standard targets about ${PER_ASSET_TARGET.toLocaleString()} per asset in whole shares. BRA Fixed Income and Bank Bonds use dollar amounts. Bank Bonds require at least $1,000. Enter a budget to cap total purchases.
                         </InfoHelp>
                       </div>
                       <Input id="standard-purchase-budget" aria-label="Standard purchase budget" type={valuesHidden ? "password" : "text"}

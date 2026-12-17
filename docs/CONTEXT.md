@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## Última ordem e mínimo de Bank Bonds (v1.33.2)
+
+O Dynamic encerra a fila quando o saldo da quinzena reduz uma ordem executável abaixo da quantidade que caberia no teto por ativo. A sobra de arredondamento fica disponível. Se nenhuma unidade couber, a fila continua para o próximo ativo elegível. Uma ordem de Bank Bonds por valor exige pelo menos US$ 1.000 tanto no Dynamic quanto no Standard. O mínimo específico do instrumento pode ser maior. No Dynamic, a denominação configurada é aplicada antes de validar o mínimo.
+
 ## Valor das transações e recompras com várias vendas (v1.33.0)
 
 **Value** aparece depois de **Price** na tabela de Transactions e calcula quantidade × preço, sem taxa. O rodapé calcula compras menos vendas por moeda nas linhas que passaram pelos filtros. A máscara cobre os valores individuais e totais.

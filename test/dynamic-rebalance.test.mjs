@@ -316,8 +316,8 @@ test("Standard retains legacy price band, high-price fallback, blank budget, and
   const options = { holdings, totalValue: 100000, holdingValue: h => h.value, isCash: h => h.ticker === "CASH" };
   const get = (cash, fundingSource = "new") => basket({ orders: standardRebalance({ ...options, cash, fundingSource }) });
   assert.deepEqual(get(0), [["A", 3, 1020], ["F", null, 1000], ["B", 1, 590], ["H", 1, 1200]]);
-  assert.deepEqual(get(1400), [["A", 3, 1020], ["F", null, 380]]);
-  assert.deepEqual(get(1400, "cash"), [["A", 3, 1020], ["F", null, 380]]);
+  assert.deepEqual(get(1400), [["A", 3, 1020]]);
+  assert.deepEqual(get(1400, "cash"), [["A", 3, 1020]]);
 });
 
 test("period budget is deployed across eligible classes when an excluded class holds the largest remaining gap", () => {

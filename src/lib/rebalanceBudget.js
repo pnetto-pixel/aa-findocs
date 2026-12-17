@@ -31,3 +31,8 @@ export function dollarsToBudgetCents(amount) {
   const cents = Math.floor(Number(amount) * 100 + 1e-7);
   return Number.isSafeInteger(cents) ? Math.max(0, cents) : null;
 }
+
+// A Bank Bonds order must clear both the class floor and the instrument minimum.
+export function bankBondMinimumUSD(holding) {
+  return Math.max(1000, Number(holding.purchaseMinimumUSD) || 0);
+}
