@@ -102,13 +102,13 @@ test("budget-limited NVO order ends the queue, including at the exact 15-share b
   ].map(([ticker, price], i) => ({ id: ticker, ticker, type: "auto", assetClass: "Stocks", qty: 0, price, target: 10 - i }));
   holdings.push({ id: "bond", type: "manual", manualMode: "value", manualValue: 500, assetClass: "Bank Bonds", target: 1 });
   const allocation = exDellAllocation(holdings);
-  for (const [budgetCents, qty] of [[640640, 14], [641104, 14], [641105, 15]]) {
-    const plan = ranked(allocation, { budgetCents });
+  for (const [budgetCents, monthRemainingCents, qty] of [[640640, undefined, 14], [640640, 640640, 15], [641105, 641105, 15]]) {
+    const plan = ranked(allocation, { budgetCents, monthRemainingCents });
     assert.deepEqual(plan.orders.map(o => [o.holding.ticker, o.deltaShares]), [
       ["NFLX", 33], ["ACN", 9], ["GOOGL", 7], ["NVO", qty],
     ]);
     assert.equal(plan.spent, 581690 + qty * 3961);
-    assert.ok(plan.spent <= budgetCents);
+    assert.ok(plan.spent <= (monthRemainingCents == null ? budgetCents : monthRemainingCents + 10000));
   }
 });
 
@@ -123,4 +123,16 @@ test("Bank Bonds honor the $1,000 floor, higher instrument minimum and increment
   assert.equal(spent(100000, { purchaseMinimumUSD: 1200 }), 0);
   assert.equal(spent(119999, { purchaseIncrementUSD: 300 }), 0);
   assert.equal(spent(120000, { purchaseIncrementUSD: 300 }), 120000);
+});
+
+test("final whole-share rounding uses remaining monthly capacity, inclusive to the cent", () => {
+  const asset = { ticker: "A", qty: 1, price: 300, assetClass: "Stocks", target: 100 };
+  const spend = (budgetCents, monthRemainingCents, price = 300) =>
+    ranked(exDellAllocation([{ ...asset, price }]), { budgetCents, monthRemainingCents }).spent;
+  assert.equal(spend(50000, 50000), 60000); // $100 over the remaining month
+  assert.equal(spend(49999, 49999), 30000); // $100.01 over
+  assert.equal(spend(49999, 50000), 60000); // first half still has monthly headroom
+  assert.equal(spend(60000, 60000), 60000); // no additional share on exact fit
+  assert.equal(spend(195000, 300000), 180000); // $2K ticker cap still binds
+  assert.equal(spend(0, 60000), 0);
 });
