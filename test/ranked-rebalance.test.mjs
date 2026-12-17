@@ -108,7 +108,7 @@ test("budget-limited NVO order ends the queue, including at the exact 15-share b
       ["NFLX", 33], ["ACN", 9], ["GOOGL", 7], ["NVO", qty],
     ]);
     assert.equal(plan.spent, 581690 + qty * 3961);
-    assert.ok(plan.spent <= (monthRemainingCents == null ? budgetCents : monthRemainingCents + 10000));
+    assert.ok(plan.spent <= (monthRemainingCents == null ? budgetCents : monthRemainingCents + 15000));
   }
 });
 
@@ -129,10 +129,18 @@ test("final whole-share rounding uses remaining monthly capacity, inclusive to t
   const asset = { ticker: "A", qty: 1, price: 300, assetClass: "Stocks", target: 100 };
   const spend = (budgetCents, monthRemainingCents, price = 300) =>
     ranked(exDellAllocation([{ ...asset, price }]), { budgetCents, monthRemainingCents }).spent;
-  assert.equal(spend(50000, 50000), 60000); // $100 over the remaining month
-  assert.equal(spend(49999, 49999), 30000); // $100.01 over
-  assert.equal(spend(49999, 50000), 60000); // first half still has monthly headroom
+  assert.equal(spend(45000, 45000), 60000); // $150 over the remaining month
+  assert.equal(spend(44999, 44999), 30000); // $150.01 over
+  assert.equal(spend(44999, 45000), 60000); // first half still has monthly headroom
   assert.equal(spend(60000, 60000), 60000); // no additional share on exact fit
   assert.equal(spend(195000, 300000), 180000); // $2K ticker cap still binds
   assert.equal(spend(0, 60000), 0);
+});
+
+test("VTV rounds up to three shares when the basket exceeds the remaining month by $115.37", () => {
+  const holdings = [["NFLX", 60.31], ["ACN", 212.88], ["NVO", 40.09], ["VTV", 217.07]]
+    .map(([ticker, price], i) => ({ ticker, qty: 0, price, assetClass: "Stocks", target: 10 - i }));
+  const plan = ranked(exDellAllocation(holdings), { budgetCents: 640640, monthRemainingCents: 640640 });
+  assert.deepEqual(plan.orders.map(o => o.deltaShares), [33, 9, 49, 3]);
+  assert.equal(plan.spent, 652177);
 });

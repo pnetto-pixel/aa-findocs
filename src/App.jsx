@@ -2,7 +2,7 @@ import InfoHelp from "./InfoHelp.jsx";
 import { PreferenceStatus, PurchaseExclusions } from "./RebalanceControls.jsx";
 import { allocationByHolding, exDellAllocation, groupExDellAllocation, holdingsForAllocationScope, rebalanceExclusionOptions, tickerKey, withoutAllocationCash } from "./lib/holdingsAllocation.js";
 import { PER_ASSET_TARGET, standardRebalance } from "./lib/standardRebalance.js";
-import { suggestContributionPurchases } from "./lib/rankedRebalance.js";
+import { MONTHLY_ROUNDING_CENTS, suggestContributionPurchases } from "./lib/rankedRebalance.js";
 import { dollarsToBudgetCents } from "./lib/rebalanceBudget.js";
 import { contributionBudgetForDate } from "./lib/contributionCapacity.js";
 import { useContributionDate, useContributionSnapshot, useHoldingsPreferences } from "./lib/useRebalanceData.js";
@@ -4715,7 +4715,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                       {dynamicResult && <>
                         <p>Period budget: {maskMoney(budgetCents / 100, valuesHidden)}<br />
                           {dynamicResult.spent > budgetCents ? "Above period budget" : "Unused"}: {maskMoney(Math.abs(budgetCents - dynamicResult.spent) / 100, valuesHidden)}</p>
-                        The final stock or ETF order can round up to the next whole share if projected monthly investment stays within $100 above the monthly target. Bank Bonds require a minimum purchase of $1,000.
+                        The final stock or ETF order can round up to the next whole share if projected monthly investment stays within ${MONTHLY_ROUNDING_CENTS / 100} above the monthly target. Bank Bonds require a minimum purchase of $1,000.
                       </>}
                     </InfoHelp>}
                   </div>

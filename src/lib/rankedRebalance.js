@@ -2,7 +2,7 @@ import { classKey, isValueHolding, tickerKey, withoutAllocationCash } from "./ho
 
 import { bankBondMinimumUSD } from "./rebalanceBudget.js";
 
-const MONTHLY_ROUNDING_CENTS = 10_000;
+export const MONTHLY_ROUNDING_CENTS = 15_000;
 const MAX_ORDER_CENTS = 200_000;
 const valueClasses = new Set(["bank bonds", "bra fixed income"]);
 const ceilCents = amount => Math.ceil(Number(amount) * 100 - 1e-8);
