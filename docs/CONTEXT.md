@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## v1.35.2 · Rótulos da barra inferior
+
+Os rótulos curtos aparecem conforme o espaço disponível. O nome completo de cada destino continua disponível para leitores de tela. A suíte verifica o encaixe também com a fonte padrão do sistema.
+
 ## v1.35.1 · Controles e filtros
 
 No celular, Events e Planning ficam nos três pontos verticais no fim da barra inferior. Performance concentra a cobertura, as listas de dados ausentes e o estado da renda no ícone de informação.

@@ -18,7 +18,13 @@ for(const width of [320,375,430]){
     expect(await tabs.evaluateAll(items=>items.map(item=>item.getAttribute("aria-label"))))
       .toEqual(["Holdings","Dividends","Performance","Transactions","Contributions","More"]);
     await expect(page.locator("header button[aria-label=More]")).toHaveCount(0);
-    expect(await tabs.evaluateAll(items=>items.every(item=>item.scrollWidth<=item.clientWidth))).toBe(true);
+    const overflowingTabs = () => tabs.evaluateAll(items => items
+      .filter(item => item.scrollWidth > item.clientWidth)
+      .map(item => ({ label: item.getAttribute("aria-label"), width: item.clientWidth, content: item.scrollWidth })));
+    expect(await overflowingTabs()).toEqual([]);
+    const fallback = await page.addStyleTag({content:".mobile-nav button {font-family: system-ui, sans-serif}"});
+    expect(await overflowingTabs()).toEqual([]);
+    await fallback.evaluate(style => style.remove());
     await button(page,"Dividends").click();
     await expect(page.getByRole("heading",{name:"Dividends",exact:true})).toBeVisible();
     await button(page,"Contributions").click();
