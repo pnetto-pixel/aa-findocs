@@ -252,28 +252,35 @@ async function fetchIndexQuote(symbol, auth) {
 // Server-side holdings sync (Upstash Redis backend)
 
 
-async function fetchHoldingsFromServer(auth) {
-  const res = await apiFetch("/api/holdings");
-  if (res.status === 401) {
-    const err = new Error("Unauthorized");
-    err.code = 401;
-    throw err;
-  }
-  if (res.status === 503) {
-    const err = new Error("Storage not configured");
-    err.code = 503;
-    throw err;
-  }
+// Only display messages built here. Storage and provider errors can contain
+// private details, and an incomplete read must never become an empty book.
+class PortfolioReadError extends Error {}
+
+async function loadPortfolioBook(field) {
+  const holdings = field === "holdings";
+  const title = holdings ? "Holdings" : "Transactions";
+  let res;
+  try { res = await apiFetch("/api/" + field); }
+  catch { throw new PortfolioReadError(title + " · Request interrupted. Check your connection and retry."); }
+  const data = await res.json().catch(() => null);
   if (!res.ok) {
-    let msg = `Storage ${res.status}`;
-    try {
-      const j = await res.json();
-      if (j.error) msg = j.error;
-    } catch {}
-    throw new Error(msg);
+    const reasons = {
+      FORMAT: "Stored file format could not be verified.",
+      RECORDS: "One or more entries could not be verified.",
+      INCOME: "Income history could not be verified.",
+      SPLITS: "Split history could not be verified.",
+      STORAGE: "Storage is temporarily unavailable.",
+    };
+    const reason = res.status === 429 ? "Too many requests. Retry shortly." :
+      typeof data?.code === "string" && Object.hasOwn(reasons,data.code) ? reasons[data.code] :
+      "The server could not complete the request.";
+    throw new PortfolioReadError(title + " · " + reason + " (" + res.status + ")");
   }
-  const data = await res.json();
-  if (!Array.isArray(data.holdings) || typeof data.exists !== "boolean" || !("savedAt" in data)) throw Error("Incomplete account data.");
+  if (!Array.isArray(data?.[field]) || !Object.hasOwn(data,"savedAt") ||
+      (holdings ? typeof data.exists !== "boolean" :
+        data.historyAvailable !== true || !Array.isArray(data.bondIncome) || !Array.isArray(data.splitEvents))) {
+    throw new PortfolioReadError(title + " · The response was incomplete.");
+  }
   return data;
 }
 
@@ -303,30 +310,9 @@ function saveAlertsReadToServer(auth, ids) {
   }).catch(() => {});
 }
 
-// Returns the transactions array (or null on failure). When `withMeta` is true,
-// returns { transactions, splitEvents } instead so callers that need the split
-// decision log can capture it from the same request.
-async function fetchTransactionsForSync(auth, withMeta = false) {
-  try {
-    const res = await apiFetch("/api/transactions");
-    if (!res.ok) return null;
-    const d = await res.json();
-
-    if (d.historyAvailable === false || !Array.isArray(d.transactions) || !("savedAt" in d) || !Array.isArray(d.bondIncome) || !Array.isArray(d.splitEvents)) return null;
-    const transactions = d.transactions;
-    if (withMeta) {
-      return {
-        transactions, savedAt:d.savedAt ?? null,
-        splitEvents: Array.isArray(d.splitEvents) ? d.splitEvents : [],
-        bondIncome: Array.isArray(d.bondIncome) ? d.bondIncome : [],
-      };
-    }
-    return transactions;
-  } catch {
-    return null;
-  }
+function fetchTransactionsForSync() {
+  return loadPortfolioBook("transactions").catch(() => null);
 }
-
 
 function computeNetQty(transactions) {
   const net = {};
@@ -1542,10 +1528,10 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
       localStorage.setItem("values_hidden", valuesHidden ? "1" : "0");
     } catch (e) {}
   }, [valuesHidden]);
-  // Persist the alert log so read state and bundling survive reloads.
+  // Wait for both books before enabling any automatic save.
   const saver=usePositionSave(holdings,setHoldings,loaded && !readFailed && transactionPhase==="ready",
     (rows,revision)=>saveHoldingsToServer(auth,rows,revision),
-    async()=>{ const r=await fetchHoldingsFromServer(auth); return {...r,holdings:ensureCashAccount(r.holdings)}; });
+    async()=>{ const r=await loadPortfolioBook("holdings"); return {...r,holdings:ensureCashAccount(r.holdings)}; });
   const {state:syncState, savedAt:lastSavedAt}=saver;
   function recordLedger(meta) {
     setTransactions(meta.transactions);
@@ -1561,10 +1547,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
         // Fetch both books within the same authenticated tab. Do not display
         // or make either one writable until both reads have succeeded.
         const [result, txMeta] = await Promise.all([
-          fetchHoldingsFromServer(auth), fetchTransactionsForSync(auth, true),
+          loadPortfolioBook("holdings"), loadPortfolioBook("transactions"),
         ]);
         if (cancelled || txRevision!==transactionGeneration.current) return;
-        if (!txMeta) throw Error("Unable to load transactions.");
         let loadedHoldings=ensureCashAccount(result.holdings);
         saver.reset(loadedHoldings,result.savedAt);
         setLegacy(matchingLegacyCopy(result.holdings));
@@ -1605,9 +1590,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           }
         }
         if (!cancelled) setHoldings(loadedHoldings);
-      } catch {
+      } catch (error) {
         if (!cancelled) {
-          setReadFailed(true);
+          setReadFailed(error instanceof PortfolioReadError ? error.message : "Could not reconcile the loaded positions and transactions.");
           setTransactionPhase("unavailable");
         }
       } finally {
@@ -1631,7 +1616,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     async function revalidate() {
       if (document.hidden) return;
       const generation=++transactionGeneration.current;
-      const data=await fetchTransactionsForSync(auth,true);
+      const data=await fetchTransactionsForSync();
       if (generation!==transactionGeneration.current) return;
       if (!data) return setTransactionPhase("unavailable");
       recordLedger(data);
@@ -1828,7 +1813,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     const txRevision = ++transactionGeneration.current;
     setTransactionPhase("loading");
     invalidateLedger();
-    const txsPromise = fetchTransactionsForSync(auth,true).then(data=>{
+    const txsPromise = fetchTransactionsForSync().then(data=>{
       if (txRevision!==transactionGeneration.current) return null;
       if (data) { recordLedger(data); handleTransactionsChange(data.transactions,data.bondIncome,data.savedAt,data.splitEvents); }
       setTransactionPhase(data ? "ready" : "unavailable");
@@ -2759,7 +2744,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     const refresh = async () => {
       const generation = ++transactionGeneration.current;
       setTransactionPhase("loading");
-      const data=await fetchTransactionsForSync(auth,true);
+      const data=await fetchTransactionsForSync();
       if (generation!==transactionGeneration.current) return;
       if (data) {
         recordLedger(data);
@@ -3005,10 +2990,15 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   const statusDialog=useDialog({open:!!alertModal,title:alertModal?.title||"Refresh",onClose:()=>setAlertModal(null)});
   const alertsDialog=useDialog({open:alertPanelOpen,title:"Alerts",onClose:()=>setAlertPanelOpen(false)});
   const alertBadgeCount = pendingSplits.length + unreadAlertCount;
-  if (!loaded || readFailed) return <main className="gate" role="status">
-    {readFailed ? <>Unable to verify the portfolio and transaction history. Saving is paused.
-    <button onClick={()=>location.reload()}>Retry</button></> : "Loading portfolio…"}
-    <button onClick={onLogout}>Sign out</button></main>;
+  if (!loaded || readFailed) return <main className="gate" role={readFailed ? "alert" : "status"}>
+    {readFailed ? <>
+      <strong>Unable to open your portfolio</strong>
+      <p>{readFailed}</p>
+      <p>Saving is paused until both records load.</p>
+      <button onClick={()=>location.reload()}>Retry</button>
+    </> : "Loading portfolio…"}
+    <button onClick={onLogout}>Sign out</button>
+  </main>;
   return (
     <>
       <style>{FONT_IMPORT}</style>

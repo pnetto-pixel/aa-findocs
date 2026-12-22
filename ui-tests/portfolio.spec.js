@@ -55,6 +55,7 @@ test("offline, lost access and another account never inherit unowned positions",
   const state=await mockApp(page,{offline:true});
   await page.goto("/");
   await expect(page.getByText(/Saving is paused/)).toBeVisible();
+  await expect(page.getByText(/Holdings · Request interrupted/)).toBeVisible();
   state.offline=false;
   state.refused=true;
   await button(page,"Retry").click();

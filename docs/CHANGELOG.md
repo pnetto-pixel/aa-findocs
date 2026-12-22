@@ -2,6 +2,10 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.34.1 · 22 de dezembro de 2026
+
+Corrigida a abertura de carteiras com o campo antigo de recompra vazio. A mensagem de erro distingue problemas na leitura de posições, transações, rendimentos e splits sem expor dados financeiros.
+
 ## v1.34.0 · 21 de dezembro de 2026
 
 - **Segurança** — sessão revogável, autenticação Google no servidor, proteção por origem, isolamento entre contas, acesso ao feed por titular e revogação independente da exclusão.

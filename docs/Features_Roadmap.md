@@ -2,7 +2,9 @@
 
 As entregas estão no [histórico de versões](CHANGELOG.md). O [contexto técnico](CONTEXT.md) descreve o funcionamento atual e o [plano original](plans/revisao-v1.33.1.md) registra os critérios da revisão.
 
-## Validar a v1.34.0 antes da publicação
+## Validações da série 1.34
+
+- Confirmar no iPhone a abertura da carteira pelo Google após a correção da v1.34.1. Se a mensagem persistir, registrar apenas a seção e o tipo de erro exibidos.
 
 - Confirmar a configuração do Google no build e no servidor, o titular do feed e o suporte do Redis a scripts com múltiplas chaves. Testar sessão, expiração, revogação e contas separadas em ambiente isolado.
 - Comparar contagens, IDs, vínculos e valores por moeda em uma cópia de teste com formato legado. Conferir o download e a restauração de um arquivo protegido e a reversão com a cópia anterior.

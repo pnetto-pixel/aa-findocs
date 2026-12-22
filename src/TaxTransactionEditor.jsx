@@ -79,7 +79,7 @@ export default function TaxTransactionEditor({ transaction, transactions, onSave
     if (isSale && allocations.reduce((sum, lot) => sum + lot.qty, 0) > Number(transaction.qty) + 1e-8) { setError("Selected lots exceed the recorded sale quantity."); return; }
     const patch = isSale
       ? { harvestSale, harvestLots: allocations }
-      : { harvestRebuySaleIds: [...saleIds], harvestRebuySaleId: "" };
+      : { harvestRebuySaleIds: [...saleIds], harvestRebuySaleId: null };
     const result = await onSave(transaction.id, patch);
     if (result) setError(result);
     else onClose();
