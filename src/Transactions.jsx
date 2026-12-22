@@ -2,7 +2,7 @@ import InfoDialog from "./InfoDialog.jsx";
 import { mergeLedger } from "./lib/mergeLedger.js";
 import { transactionSummary, tradeCurrency } from "./lib/transactionSummary.js";
 import { useDialog } from "./useDialog.js";
-import { providerKey, possibleMatch, incomeKey, unrecorded } from "../lib/import-identity.js";
+import { providerKey, possibleMatch, incomeKey, reconcileIncome, unrecorded } from "../lib/import-identity.js";
 import { apiFetch } from "./lib/apiClient.js";
 import { fetchTransactionsFromServer, saveTransactionsToServer, applySplitToTransactions } from "./lib/transactionsApi.js";
 import InfoHelp from "./InfoHelp.jsx";
@@ -1184,20 +1184,26 @@ const actionStyle = {
   border: "1px solid " + T.border, borderRadius: 5, padding: "6px 9px", cursor: "pointer",
 };
 
-function HistorySummary({ rows, hidden }) {
+function HistorySummary({ rows, hidden, tickerSelected }) {
   const { amounts, quantities } = useMemo(() => transactionSummary(rows), [rows]);
   return (
     <div style={{ display: "grid", gap: 8, margin: "12px 0", padding: "0 4px", fontFamily: FONT_MONO, fontSize: 11 }}>
       <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
-        <span style={{ color: T.textDim, marginRight: "auto" }}>{rows.length} results · Net purchases</span>
+        <span style={{ color: T.textDim, marginRight: "auto" }}>{rows.length} {rows.length === 1 ? "result" : "results"} · Net purchases
+          <InfoHelp title="Net purchases">
+            Purchases minus sales in the filtered trades, using quantity × trade price in each currency.
+            Fees and income are excluded. Total Value uses current prices and exchange rates, including cash and manual positions.
+            Selling reduces net purchases even when the proceeds stay in cash. The difference is not a measure of profit.
+          </InfoHelp>
+        </span>
         {amounts.map(([currency, amount]) => (
           <strong key={currency} style={{ fontSize: 13, color: T.text }}>
             {currency} {hidden ? "••••" : fmtMoney(amount, currency)}
           </strong>
         ))}
       </div>
-      {quantities.length === 1 && <span>Net quantity · {quantities[0][0]} {hidden ? "••••" : fmtNum(quantities[0][1], 6)}</span>}
-      {quantities.length > 1 && <details style={{ color: T.textDim }}>
+      {tickerSelected && quantities.length === 1 && <span>Net quantity · {quantities[0][0]} {hidden ? "••••" : fmtNum(quantities[0][1], 6)}</span>}
+      {tickerSelected && quantities.length > 1 && <details style={{ color: T.textDim }}>
         <summary style={{ cursor: "pointer", padding: "5px 0" }}>Net quantities · {quantities.length} tickers</summary>
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", padding: "6px 0" }}>
           {quantities.map(([ticker, qty]) => <span key={ticker}>{ticker} {hidden ? "••••" : fmtNum(qty, 6)}</span>)}
@@ -1822,7 +1828,7 @@ function TransactionTable({
           onClick={() => { closePopover(); setShowTable(!showTable); }}>{compact ? "Table" : "List"}</button>
       </div>
     )}
-    <HistorySummary rows={visible} hidden={valuesHidden} />
+    <HistorySummary rows={visible} hidden={valuesHidden} tickerSelected={filters.ticker.size > 0} />
     {compact ? (
       <CompactTransactions rows={visible} selected={selected} toggleSelect={toggleSelect}
         toggleAll={toggleSelectAllVisible} onEdit={onEdit} onTaxEdit={onTaxEdit} onDelete={onDelete}
@@ -2794,7 +2800,7 @@ function ReviewMatch({ match, hidden }) {
   if (!match) return null;
   const amount = match.amount != null ? fmtMoney(match.amount, match.currency || "USD") : fmtNum(match.qty, 6) + " × " + fmtPrice(match.price, match.currency || "USD");
   return <span style={{ display: "block", color: T.gold, fontSize: 11, whiteSpace: "normal", minWidth: 132 }}>
-    Review similar {match.ticker} {match.side || match.kind} without a shared ID · {match.date} {hidden ? "••••" : amount}
+    Check similar {match.ticker} {match.side || match.kind || "interest"} in history · {match.date} {hidden ? "••••" : amount}
   </span>;
 }
 
@@ -3904,7 +3910,7 @@ function ImportModal({
                                 borderRadius: 8,
                               }}
                             >
-                              {pendingFidBond.length} new
+                              {pendingFidBond.length} pending
                             </span>
                           </div>
 
@@ -3919,7 +3925,7 @@ function ImportModal({
                           >
                             <InfoHelp title="Staged income">
                               Dividends, bond interest and withheld tax staged by the SimpleFin
-                              sync. Review and approve to add to your income history.
+                              sync. Verified matches are excluded. Similar payments without a clear match start unchecked. Only approve missing payments.
                             </InfoHelp>
 
                             <div style={{ marginBottom: 12 }}>
@@ -4129,12 +4135,9 @@ function ImportModal({
                             }}
                           >
                             <InfoHelp title="Unmapped transactions">
-                              SimpleFin transactions the sync couldn't map to a known category
-                              (or matched a pattern but couldn't build a valid entry, e.g. a
-                              stock trade or a new bond/CD purchase — SimpleFin has no
-                              structured qty/price for trades of any kind, so it always
-                              needs manual entry). Enter these manually if needed via the
-                              form or CSV import above.
+                              The feed did not provide enough information to match these entries.
+                              Compare the dates, individual fills and fees with your statement. If already recorded,
+                              Dismiss hides the feed entry and keeps the saved trade. Only enter a missing trade once.
                             </InfoHelp>
                             <ScrollHintTable>
                               <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 560 }}>
@@ -4163,6 +4166,7 @@ function ImportModal({
                                     const rowId = providerKey(u) || i;
                                     const inFlight = unmappedActionId === rowId;
                                     const expanded = expandedUnmappedId === rowId;
+                                    const related = u.reviewTradeId != null && existingTransactions.find(t=>t.id === u.reviewTradeId);
                                     return (
                                       <React.Fragment key={rowId}>
                                       <tr
@@ -4180,6 +4184,11 @@ function ImportModal({
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, padding: "4px 8px" }}>
                                           {u.reason}
+                                          {related && <div style={{color:T.gold,marginTop:5}}>
+                                            Saved {related.ticker} {related.side} · {related.date} · {valuesHidden ? "••••" :
+                                              fmtNum(related.qty,6)+" × "+fmtPrice(related.price,related.currency||"USD")+
+                                              " · Fee "+fmtMoney(Math.abs(related.fee ?? related.fees ?? 0),related.currency||"USD")}
+                                          </div>}
                                         </td>
                                         <td style={{ padding: "4px 8px", textAlign: "right" }}>
                                           <button
@@ -5389,7 +5398,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
       if (queueRead.current !== request) return;
       queueRevision.current = p.revision;
       const freshTx = unrecorded(p.transactions, transactions);
-      const freshBond = unrecorded(p.bondIncome, bondIncome, incomeKey);
+      const { rows: freshBond } = reconcileIncome(p.bondIncome, bondIncome);
       setPendingFid(freshTx);
       setPendingFidBond(freshBond);
       setPendingUnmapped(p.unmapped);
@@ -5540,7 +5549,9 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
     if (selected.length === 0) return;
     setApprovingFidBond(true);
     try {
-      const seen = new Set(bondIncome.map(incomeKey));
+      const { rows: toAdd } = reconcileIncome(pendingFidBond.map(e => ({
+        ...e, ticker: bondTickerEdits[e.id] ?? e.ticker,
+      })), bondIncome);
       const nextIncome = [...bondIncome];
       // Binds to persist (descKey -> CUSIP) from the picks made in this
       // approval. Before this (jul/2026) the pick was applied to the single
@@ -5553,16 +5564,10 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
       // below uses it to fill coupon/maturity on the CUSIP's buy transactions,
       // after which the automatic path resolves the bond on its own.
       const newBindings = {};
-      for (const e of selected) {
-        // Apply any manual ticker override picked in the dropdown (interest
-        // rows only — see the "Fidelity Income" table below) before the
-        // dedupe key/push, so both use the final, user-confirmed ticker.
+      for (const e of toAdd) {
+        if (!pendingFidBondChecked.has(e.id)) continue;
         const picked = bondTickerEdits[e.id];
-        const finalEv = { ...e, ticker: picked ?? e.ticker };
-        const k = incomeKey(finalEv);
-        if (seen.has(k)) continue;
-        seen.add(k);
-        nextIncome.push(finalEv);
+        nextIncome.push(e);
         // Only an explicit pick teaches anything, and only when the event
         // carries a descKey (SimpleFin matched it to exactly one bond holding
         // — the durable identity of the bond). A pick on a row without one
@@ -5595,7 +5600,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
       }))) return;
       if (hasNewBindings) setBondBindings((prev) => ({ ...prev, ...newBindings }));
       setPendingFidBond(remaining);
-      setPendingFidBondChecked(new Set(remaining.map((e) => e.id)));
+      setPendingFidBondChecked(new Set(remaining.filter(e => !possibleMatch(e, nextIncome)).map(e => e.id)));
       setBondTickerEdits((prev) => {
         const next = { ...prev };
         for (const e of selected) delete next[e.id];
@@ -5890,97 +5895,22 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         </div>
       )}
 
-      {/* Summary + Add button */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 14,
-        }}
-      >
-        <div
-          style={{
-            fontFamily: FONT_MONO,
-            fontSize: 11,
-            color: T.textDim,
-            letterSpacing: "0.1em",
-            textTransform: "uppercase",
-          }}
-        >
-          {`${transactions.length} total`}
-          {saving && " - saving..."}
+      {!formOpen && !editing && (
+        <div className="transaction-actions">
+          <button className="primary" disabled={valuesHidden} onClick={() => setImportOpen(true)}>
+            <Upload size={13} /> Sync &amp; Import
+          </button>
+          {transactions.length > 0 && (
+            <button onClick={handleExport} disabled={valuesHidden} title={valuesHidden ? "Show values to export" : "Export to CSV"}>
+              <Download size={13} /> Export
+            </button>
+          )}
+          <button disabled={valuesHidden} onClick={() => setFormOpen(true)}>
+            <Plus size={13} /> New
+          </button>
         </div>
-        {!formOpen && !editing && (
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            <button
-              disabled={valuesHidden} onClick={() => setImportOpen(true)}
-              title="Import from CSV or paste"
-              style={{
-                background: "transparent",
-                border: `1px solid ${T.border}`,
-                color: T.textDim,
-                padding: "8px 12px",
-                fontFamily: FONT_MONO,
-                fontSize: 11,
-                letterSpacing: "0.15em",
-                textTransform: "uppercase",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-              }}
-            >
-              <Upload size={12} />
-              Sync & Import
-            </button>
-            {transactions.length > 0 && (
-              <button
-                onClick={handleExport}
-                disabled={valuesHidden}
-                title={valuesHidden ? "Show values to export" : "Export to CSV"}
-                style={{
-                  background: "transparent",
-                  border: `1px solid ${T.border}`,
-                  color: T.textDim,
-                  padding: "8px 12px",
-                  fontFamily: FONT_MONO,
-                  fontSize: 11,
-                  letterSpacing: "0.15em",
-                  textTransform: "uppercase",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 6,
-                }}
-              >
-                <Download size={12} />
-                Export
-              </button>
-            )}
-            <button
-              disabled={valuesHidden} onClick={() => setFormOpen(true)}
-              style={{
-                background: T.gold,
-                border: "none",
-                color: "#0b0d10",
-                padding: "8px 14px",
-                fontFamily: FONT_MONO,
-                fontSize: 11,
-                letterSpacing: "0.15em",
-                textTransform: "uppercase",
-                cursor: "pointer",
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-              }}
-            >
-              <Plus size={12} />
-              New
-            </button>
-          </div>
-        )}
-      </div>
+      )}
+      {saving && <div className="helper" role="status">Saving…</div>}
 
       {/* Splits / Groupings inline card. Fidelity Import (trades/income/
           unmapped) and the "Sync Fidelity" trigger now live inside the

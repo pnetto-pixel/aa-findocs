@@ -2,7 +2,7 @@ import { parseBook } from '../lib/records.js';
 import { randomUUID } from "node:crypto";
 import { parsePending, updatePending, latestBalances, consolidateBalances, stagePending, validPendingPatch } from "../lib/pending-record.js";
 import { compareAndSet } from "../lib/redis-compare-and-set.js";
-import { providerKey, incomeKey, unrecorded } from "../lib/import-identity.js";
+import { providerKey, providerIdentity, reconcileIncome } from "../lib/import-identity.js";
 // api/fidelity-pending.js
 //
 // USER-authenticated staging area for Fidelity trade import (item 38 origin).
@@ -331,30 +331,31 @@ async function handleSync(req, res, auth) {
     seenProviderKeys: mapped.seenProviderKeys,
   });
 
-  const existingBond = unrecorded(pending.bondIncome, liveBond, incomeKey);
-  const newBond = unrecorded(mapped.bondIncome, [...existingBond, ...liveBond], incomeKey);
-  const pendingBond = [...existingBond, ...newBond];
-  const addedBond = newBond.length;
+  const { rows: pendingBond, added: addedBond } = reconcileIncome(pending.bondIncome, liveBond, mapped.bondIncome);
   const pendingBalance = latestBalances([...pending.balanceCandidates, ...mapped.balanceCandidates]);
   const addedBalance = pendingBalance.filter(c => !pending.balanceCandidates.some(p => p.id === c.id)).length;
 
-  // Unmapped items are deduped by simplefinId so a re-sync doesn't pile up
-  // the same unresolved row every 6h; never silently dropped, just not
-  // repeated once already visible.
-  const pendingUnmappedIds = new Set(pending.unmapped.map(providerKey).filter(Boolean));
-  // Rows the user already dismissed never come back (sep/2026 — see
-  // normalizePending). Checked in addition to the staged-ids set above,
-  // which by construction can't contain a dismissed row.
-  const dismissedUnmappedIds = new Set(pending.dismissedUnmapped);
-  const pendingUnmapped = [...pending.unmapped];
+  // Re-derive only reviews whose provider row was actually seen this run.
+  // A resolved trade must not leave a permanent warning behind. Preserve
+  // unrelated, older and ID-less items, and respect explicit dismissals.
+  const identify = providerIdentity([...pending.unmapped, ...liveTx, ...mapped.unmapped, ...mapped.tradeSources]);
+  const previouslyVisible = new Set(pending.unmapped.map(identify).filter(Boolean));
+  const dismissed = new Set(pending.dismissedUnmapped);
+  const recorded = new Set(liveTx.map(identify).filter(Boolean));
+  const pendingUnmapped = pending.unmapped.filter(row => {
+    const key = identify(row);
+    if (!key) return true;
+    return !recorded.has(key) && !mapped.seenProviderKeys.has(key);
+  });
+  const visible = new Set(pendingUnmapped.map(identify).filter(Boolean));
   let addedUnmapped = 0;
-  for (const u of mapped.unmapped) {
-    if (u.simplefinId && dismissedUnmappedIds.has(u.simplefinId)) continue;
-    const key = providerKey(u);
-    if (key && (dismissedUnmappedIds.has(key) || pendingUnmappedIds.has(key))) continue;
-    if (key) pendingUnmappedIds.add(key);
-    pendingUnmapped.push(u);
-    addedUnmapped++;
+  for (const row of mapped.unmapped) {
+    const key = identify(row);
+    if (row.simplefinId && dismissed.has(row.simplefinId)) continue;
+    if (key && (dismissed.has(key) || visible.has(key) || recorded.has(key))) continue;
+    if (key) visible.add(key);
+    pendingUnmapped.push(row);
+    if (!previouslyVisible.has(key)) addedUnmapped++;
   }
 
   // Bond holdings staging — normal upsert-by-key, same pattern as
@@ -437,6 +438,15 @@ export default async function handler(req, res) {
     const previous = await redis.get(pendingKey);
     const pending = normalizePending(parsePending(previous));
     if (req.method === "GET") {
+      // A queue staged by a previous version must also be safe before the
+      // next live sync. Reads never mutate the ledger or staging revision.
+      if (pending.bondIncome.length || pending.unmapped.length) {
+        const book = parseBook(await redis.get(txKeyFromAuth(auth)), "transactions");
+        pending.bondIncome = reconcileIncome(pending.bondIncome, book.bondIncome).rows;
+        const identity = providerIdentity([...pending.unmapped, ...book.transactions]);
+        const approved = new Set(book.transactions.map(identity).filter(Boolean));
+        pending.unmapped = pending.unmapped.filter(row => !approved.has(identity(row)));
+      }
       return res.status(200).json({ ok: true, ...pending, balanceCandidates: consolidateBalances(pending.balanceCandidates) });
     }
     if (req.method === "PUT" || req.method === "DELETE") {

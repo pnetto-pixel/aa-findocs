@@ -282,6 +282,7 @@ function heatColor(ret) {
 
 function chartTitle(pctMode, comparing, showTotalReturn) {
   if (!pctMode) return "Priced positions in USD";
+  if (comparing && showTotalReturn) return "Return with net income vs SPY price";
   if (comparing) return "Price return vs SPY";
   if (showTotalReturn) return "Price return and return with net income";
   return "Price return";
@@ -483,16 +484,7 @@ function getCompositionWindow(merged, period) {
 
 function KpiCard({ label, value, color }) {
   return (
-    <div
-      style={{
-        background: T.cardElev,
-        border: `1px solid ${T.borderSoft}`,
-        borderRadius: 4,
-        padding: "18px 20px",
-        flex: "1 1 0",
-        minWidth: 140,
-      }}
-    >
+    <div className="kpi-card" style={{background:T.cardElev, border:"1px solid "+T.borderSoft, borderRadius:4}}>
       <div
         style={{
           fontFamily: FONT_MONO,
@@ -505,10 +497,10 @@ function KpiCard({ label, value, color }) {
       >
         {label}
       </div>
-      <div
+      <div className="kpi-value"
         style={{
           fontFamily: FONT_MONO,
-          fontSize: 26,
+          "--length": Math.max(1, String(value).length),
           fontWeight: 700,
           color: color || T.text,
           letterSpacing: "-0.02em",
@@ -2368,9 +2360,10 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     return { dates, classValues };
   }, [filteredTickerComposition, compFilteredTransactions]);
 
+  const comparisonReturn = showTotalReturn ? lastTotalReturn : lastPortfolio;
   const alpha =
-    lastPortfolio != null && lastSpy != null
-      ? +(lastPortfolio - lastSpy).toFixed(2)
+    comparisonReturn != null && lastSpy != null
+      ? +(comparisonReturn - lastSpy).toFixed(2)
       : null;
 
   const lastDate = rawData.length > 0 ? rawData[rawData.length - 1].date : null;
@@ -2634,7 +2627,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button
                       aria-pressed={showTotalReturn}
-                      onClick={() => { setComparing(false); setShowTotalReturn(v => !v); }}
+                      onClick={() => setShowTotalReturn(v => !v)}
                       style={{
                         fontFamily: FONT_MONO,
                         fontSize: 11,
@@ -2648,11 +2641,11 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                         transition: "color 0.15s, background 0.15s, border-color 0.15s",
                       }}
                     >
-                      {showTotalReturn ? "← Position value" : "Include net income"}
+                      Include net income
                     </button>
                     <button
                       aria-pressed={comparing}
-                      onClick={() => { setShowTotalReturn(false); setComparing(c => !c); }}
+                      onClick={() => setComparing(c => !c)}
                       style={{
                         fontFamily: FONT_MONO,
                         fontSize: 11,
@@ -2666,20 +2659,12 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                         transition: "color 0.15s, background 0.15s, border-color 0.15s",
                       }}
                     >
-                      {comparing ? "← Position value" : "Compare vs SPY"}
+                      Compare vs SPY
                     </button>
                   </div>
                 </div>
 
-                {/* KPI cards */}
-                <div
-                  style={{
-                    display: "flex",
-                    gap: 12,
-                    marginBottom: 24,
-                    flexWrap: "wrap",
-                  }}
-                >
+                <div className="kpi-grid">
                   <KpiCard
                     label="Priced positions"
                     value={valuesHidden ? "$ ••••" : fmtUSD(lastUSD)}
@@ -2690,7 +2675,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                     value={fmt(lastPortfolio)}
                     color={kpiColor(lastPortfolio)}
                   />
-                  {!comparing && <KpiCard
+                  {(!comparing || showTotalReturn) && <KpiCard
                     label={`Net income ${period}`}
                     value={valuesHidden ? "$ ••••" : fmtPrice(netIncome)}
                     color={kpiColor(netIncome)}
@@ -2711,13 +2696,16 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                       />
                       <KpiCard
                         label="Difference (pp)"
-                        value={alpha == null ? "—" : fmt(alpha).replace("%", " pp")}
+                        value={alpha == null ? "—" : fmt(alpha).replace("%", "")}
                         color={kpiColor(alpha)}
                       />
                     </>
                   )}
                 </div>
 
+                {comparing && showTotalReturn && <p className="helper">
+                  Difference uses portfolio return with net income minus SPY price return. SPY dividends are excluded.
+                </p>}
                 {/* Chart */}
                 <div
                   style={{
@@ -2811,7 +2799,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                             <Line
                               type="monotone"
                               dataKey="spy"
-                              name="SPY"
+                              name="SPY price"
                               stroke={T.orange}
                               strokeWidth={2}
                               dot={false}
@@ -2839,7 +2827,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                 <InfoHelp title="How returns are calculated">
                   Price return marks the previous close’s positions at each new close, including positions
                   sold that day. Trades affect the next day’s exposure. Execution differences and fees
-                  enter trade XIRR only. SPY and the portfolio are compared on price alone.
+                  enter trade XIRR only. SPY tracks price only. Include net income adds the portfolio’s net receipts to the comparison.
                   Net income counts received USD dividends and interest less withholding for priced
                   tickers after the window’s first close. The income return adds each day’s net receipts
                   divided by the previous closing value to that day’s price return, then compounds daily.
@@ -2902,7 +2890,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                 </div>
               ) : (
                 <>
-              <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
+              <div className="kpi-grid" style={{marginBottom:16}}>
                 <KpiCard
                   label="Trade XIRR (all time)"
                   value={fmt(analyticsBase.xirrPct)}

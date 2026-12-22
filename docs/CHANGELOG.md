@@ -2,6 +2,15 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.35.0 · 22 de dezembro de 2026
+
+- **Holdings** ganhou espaço acima dos controles no iPhone. O resumo mostra valor atual e alocação alvo. Rebalance mantém as ordens sem o cartão de simulação.
+- **Navegação** com cinco destinos na barra inferior e acesso a Events e Planning pelo menu ao lado do título.
+- **Portfolio backup** reúne o download em JSON sem senha e a restauração em um único cartão. Arquivos antigos continuam aceitos. Guarde os arquivos em local privado.
+- **Transactions** destaca Sync & Import e exibe a quantidade líquida quando há filtro de ticker. A ajuda explica a diferença entre compras líquidas e valor atual.
+- **Fidelity** reconhece pagamentos antigos sem identificação da conta da corretora, reconcilia execuções de uma mesma venda e atualiza os avisos em cada sincronização. Divergências continuam disponíveis para conferência.
+- **Performance** permite combinar renda líquida e comparação com o preço do SPY. Os indicadores se ajustam à largura disponível.
+
 ## v1.34.1 · 22 de dezembro de 2026
 
 Corrigida a abertura de carteiras com o campo antigo de recompra vazio. A mensagem de erro distingue problemas na leitura de posições, transações, rendimentos e splits sem expor dados financeiros.

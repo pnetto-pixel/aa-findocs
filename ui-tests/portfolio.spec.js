@@ -10,6 +10,11 @@ for(const width of [320,375,430]){
       expect(size).toBeLessThanOrEqual(width);
     };
     await fits();
+    const tabs=page.getByRole("navigation",{name:"Portfolio"}).getByRole("button");
+    await expect(tabs).toHaveCount(5);
+    expect(await tabs.evaluateAll(items=>items.every(item=>item.scrollWidth<=item.clientWidth))).toBe(true);
+    await button(page,"Dividends").click();
+    await expect(page.getByRole("heading",{name:"Dividends",exact:true})).toBeVisible();
     await button(page,"Contributions").click();
     await expect(page.getByLabel("Extra amount in USD")).toBeVisible();
     await fits();
@@ -28,7 +33,7 @@ test("compact trades and keyboard focus stay private",async({page})=>{
   const state=await openApp(page,{holdings:[holding],transactions:[trade]});
   await button(page,"Transactions").click();
   await expect(page.getByText("2026-03-16").first()).toBeVisible();
-  await expect(page.getByText("1 results · Net purchases")).toBeVisible();
+  await expect(page.getByText("1 result · Net purchases")).toBeVisible();
   await expect(page.getByText("$255.00",{exact:false}).first()).toBeVisible();
   const opener=button(page,"Sync & Import");
   await opener.click();
@@ -83,5 +88,53 @@ test("monthly close keeps a residual separate from external flows",async({page})
   await button(page,"Save plan").click();
   await expect(page.getByText("Plan saved.")).toBeVisible();
   expect(state.plan.months[Object.keys(state.plan.months)[0]].flows).toHaveLength(2);
+  expect(state.errors).toEqual([]);
+});
+
+
+test("net quantities require a ticker filter and the three actions share a row",async({page})=>{
+  await page.setViewportSize({width:320,height:760});
+  const state=await openApp(page,{holdings:[holding],transactions:[trade,{...trade,ticker:"BBB",id:"second"}]});
+  await button(page,"Transactions").click();
+  const actions=page.locator(".transaction-actions button");
+  await expect(actions).toHaveCount(3);
+  expect(await actions.evaluateAll(items=>items.every(item=>item.offsetTop===items[0].offsetTop &&
+    item.getBoundingClientRect().right<=innerWidth && item.scrollWidth<=item.clientWidth))).toBe(true);
+  await expect(button(page,"Sync & Import")).toHaveClass(/primary/);
+  await expect(page.getByText(/Net quantit/)).toHaveCount(0);
+  await button(page,"Net purchases information").click();
+  await expect(page.getByRole("dialog")).toContainText("Purchases minus sales");
+  await page.keyboard.press("Escape");
+  await button(page,"Sort and filter by Ticker").click();
+  await page.getByText("BBB",{exact:true}).last().click();
+  await expect(page.getByText(/Net quantity · AAA/)).toBeVisible();
+  expect(state.errors).toEqual([]);
+});
+
+test("net receipts change the SPY spread and wide KPIs fit on phones",async({page})=>{
+  const dates=["2026-03-16","2026-03-17"];
+  const state=await openApp(page,{holdings:[holding],transactions:[trade],
+    performance:{dates,portfolio:[0,130],spy:[0,20],portfolioUSD:[100000,230000],dailyFactors:[1,2.3],
+      meta:{coverage:{total:1,priced:["AAA"],missing:[],carried:[]}}},
+    dividends:{events:[{date:dates[1],ticker:"AAA",assetClass:"Stocks",incomeType:"dividend",totalReceived:25000}],
+      foreignTax:[{date:dates[1],ticker:"AAA",assetClass:"Stocks",incomeType:"tax",totalReceived:-1000}]}});
+  await button(page,"Performance").click();
+  await button(page,"MAX").click();
+  await button(page,"Compare vs SPY").click();
+  const spread=page.locator(".kpi-card").filter({hasText:"Difference (pp)"}).locator(".kpi-value");
+  await expect(spread).toHaveText("+110.00");
+  await button(page,"Include net income").click();
+  await expect(spread).toHaveText("+134.00");
+  await expect(page.getByText("$24,000.00",{exact:true})).toBeVisible();
+  await expect(page.getByText("Return with net income vs SPY price",{exact:true})).toBeVisible();
+  for (const width of [320,375,390,430,480,820,1150]) {
+    await page.setViewportSize({width,height:840});
+    expect(await page.locator(".kpi-value").evaluateAll(items=>items.every(el=>
+      el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().height < parseFloat(getComputedStyle(el).lineHeight)*1.5))).toBe(true);
+  }
+  await button(page,"Compare vs SPY").click();
+  await expect(button(page,"Include net income")).toHaveAttribute("aria-pressed","true");
+  await button(page,"Compare vs SPY").click();
+  await expect(spread).toHaveText("+134.00");
   expect(state.errors).toEqual([]);
 });

@@ -8,15 +8,14 @@ import { dollarsToBudgetCents } from "./lib/rebalanceBudget.js";
 import { contributionBudgetForDate } from "./lib/contributionCapacity.js";
 import { useContributionDate, useContributionSnapshot, useHoldingsPreferences } from "./lib/useRebalanceData.js";
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
-import { Plus, Trash2, RefreshCw, AlertCircle, TrendingUp, TrendingDown, Minus, Upload, Scale, CheckCircle2, ChevronDown, ChevronRight, Lock, LogOut, Search, ArrowUpDown, Download, Wallet, Pencil, X, Eye, EyeOff, Cloud, CloudOff, Bell, LayoutGrid, Info } from "lucide-react";
+import { Plus, Trash2, RefreshCw, AlertCircle, TrendingUp, TrendingDown, Minus, Upload, Scale, CheckCircle2, ChevronDown, ChevronRight, Lock, LogOut, Search, ArrowUpDown, Wallet, Pencil, X, Eye, EyeOff, Cloud, CloudOff, Bell, LayoutGrid, Info } from "lucide-react";
 import InfoDialog from "./InfoDialog.jsx";
 import { applySplitToTransactions, saveTransactionsToServer } from "./lib/transactionsApi.js";
 import { apiFetch, invalidateLedger } from "./lib/apiClient.js";
 import { useSession, matchingLegacyCopy } from "./lib/useSession.js";
 import { usePositionSave } from "./lib/usePositionSave.js";
 import { useHistoricalFx } from "./lib/useHistoricalFx.js";
-import { validHoldings } from "../lib/records.js";
-import { valuationCoverage, MobileNav, PurchasePreview, ValuationStatus, SaveWarning } from "./PortfolioControls.jsx";
+import { valuationCoverage, MobileNav, SaveWarning } from "./PortfolioControls.jsx";
 import "./portfolio.css";
 const TransactionsView = lazy(() => import("./Transactions.jsx"));
 const PlanningView = lazy(() => import("./Planning.jsx"));
@@ -1350,7 +1349,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   const [showRebalance, setShowRebalance] = useState(false);
   const [showTreemap, setShowTreemap] = useState(false);
   const [standardBudget, setStandardBudget] = useState("");
-  const importJsonRef = useRef(null);
 
   // Split detection/approval (Bell in header). `transactions` mirrors the log so
   // the approve/dismiss handlers can adjust history; `splitEvents` is the
@@ -2662,38 +2660,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     setEditingClassValue("");
   }
 
-  function exportData(source=holdings) {
-    const blob = new Blob([JSON.stringify({ holdings:source, exportedAt: new Date().toISOString() }, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "portfolio-holdings-"+localTodayISO()+".json";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  }
-
-  function importData(file) {
-    if (!file || valuesHidden || syncState!=="synced") return;
-    if (file.size>3700000) return alert("Holdings file exceeds 3.7 MB.");
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const parsed = JSON.parse(e.target.result);
-        const incoming = Array.isArray(parsed) ? parsed : parsed.holdings;
-        if (!validHoldings(incoming)) throw new Error("Invalid positions. Check IDs, quantities, prices and currencies.");
-        if (!confirm(`Replace your current ${holdings.length} holdings with ${incoming.length} from backup?`)) return;
-        setHoldings(ensureCashAccount(incoming));
-      } catch (err) {
-        alert("Invalid holdings file. No changes made.");
-      }
-    };
-    reader.readAsText(file);
-  }
-
   // Rebalance: BUYS ONLY, integer shares aiming for ~$1000 per asset (+/-10%).
   // BRA Fixed Income / Bank Bonds (manual, value-only, no share price) get a
   // plain dollar-value suggestion instead. If newCash specified, total
@@ -3602,6 +3568,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 syncState==="saving" ? "Saving…" : "Saving paused"}
               {auth.feedOwner ? " / "+feedStatus : ""}
             </div>
+            <div className="page-heading">
             <h1
               style={{
                 fontFamily: FONT_DISPLAY,
@@ -3625,6 +3592,8 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 ? "Contributions"
                 : "Holdings"}
             </h1>
+            <MobileNav view={activeView} navigate={setActiveView} />
+            </div>
             {/* View switcher */}
             <div className="desktop-tabs"
               style={{
@@ -3678,8 +3647,12 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               })}
             </div>
           </header>
-          <MobileNav view={activeView} navigate={setActiveView} />
           <SaveWarning saver={saver} />
+          {activeView==="dashboard" && (!coverage.complete || snapshotError) && (
+            <div className="helper warn" role="status">
+              {coverage.complete ? "History not confirmed" : "Check prices or FX for "+coverage.missing.join(", ")} · Monthly snapshot paused
+            </div>
+          )}
           {transactionPhase==="unavailable" && <div className="panel" role="alert">Could not refresh the ledger. Saving is paused.
             <button onClick={refreshAll}>Retry</button></div>}
           {activeView==="planning" && <Suspense fallback={<div role="status">Loading Planning…</div>}>
@@ -3840,16 +3813,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               }}
             >
               {displayTotal == null ? "—" : maskMoney(displayTotal, valuesHidden)}
-            </div>
-            <ValuationStatus coverage={displayCoverage} allComplete={coverage.complete} snapshotError={snapshotError}
-              transactions={transactions} holdings={displayHoldings} timeAgo={timeAgo} />
-            <div className="quick-links">
-              <button onClick={()=>setActiveView("aporte")}>This period <ChevronRight size={14}/></button>
-              {displayHoldings.some(h=>h.target>0) && <button onClick={()=>{
-                setShowRebalance(true);
-                requestAnimationFrame(()=>document.getElementById("rebalance")?.scrollIntoView({block:"start"}));
-              }}>Rebalance <ChevronRight size={14}/></button>}
-              {alertBadgeCount>0 && <button onClick={()=>setAlertPanelOpen(true)}>Alerts ({alertBadgeCount})</button>}
             </div>
             <div
               style={{
@@ -4488,8 +4451,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                         placeholder="0.00" value={standardBudget} onChange={e => setStandardBudget(e.target.value)} inputMode="decimal" />
                     </div>
                   )}
-                  {isDynamic && dynamicResult && <PurchasePreview result={dynamicResult} budget={budgetCents}
-                    invested={investedExDell} rate={rebalanceFx} hidden={valuesHidden}/>}
                   {orders.length > 0 ? (
                     <div style={{
                       display: "flex", flexDirection: "column", gap: 1, background: T.borderSoft,
@@ -4764,80 +4725,11 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             )}
           </section>
 
-          <Suspense fallback={null}><Backup auth={auth} valuesHidden={valuesHidden} disabled={syncState!=="synced"} /></Suspense>
-          <p className="helper">Holdings JSON is unencrypted. It excludes transactions, income, plans and history.</p>
-          {!valuesHidden && legacy && <div className="panel">An older copy on this device matches your position IDs.
-            <button onClick={()=>{ if(confirm("Download the old unencrypted holdings file for review?")) exportData(legacy); }}>Download legacy holdings</button>
-            <button onClick={()=>{ if(confirm("Erase the old local copy from this device?")) {localStorage.removeItem("holdings");setLegacy(null);} }}>Remove local copy</button>
-          </div>}
-          <div
-            style={{
-              marginTop: 18,
-              display: "flex",
-              gap: 8,
-              flexWrap: "wrap",
-            }}
-          >
-            <input
-              ref={importJsonRef}
-              type="file"
-              accept=".json,application/json"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) importData(f);
-                e.target.value = "";
-              }}
-            />
-            <button
-              onClick={()=>exportData()}
-              disabled={valuesHidden || holdings.length === 0}
-              style={{
-                flex: 1,
-                background: "transparent",
-                border: `1px solid ${T.border}`,
-                color: T.textDim,
-                padding: "9px 12px",
-                fontSize: 11,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                fontFamily: FONT_BODY,
-                fontWeight: 500,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                borderRadius: 2,
-              }}
-            >
-              <Download size={12} />
-              Export holdings
-            </button>
-            <button
-              disabled={valuesHidden || syncState!=="synced"}
-              onClick={() => importJsonRef.current?.click()}
-              style={{
-                flex: 1,
-                background: "transparent",
-                border: `1px solid ${T.border}`,
-                color: T.textDim,
-                padding: "9px 12px",
-                fontSize: 11,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                fontFamily: FONT_BODY,
-                fontWeight: 500,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                borderRadius: 2,
-              }}
-            >
-              <Upload size={12} />
-              Restore holdings
-            </button>
-          </div>
+          <Suspense fallback={null}>
+            <Backup auth={auth} valuesHidden={valuesHidden} disabled={syncState!=="synced"}
+              legacy={legacy} onRemoveLegacy={()=>{localStorage.removeItem("holdings"); setLegacy(null);}}
+              onRestoreHoldings={rows=>setHoldings(ensureCashAccount(rows))} />
+          </Suspense>
 
           {/* Manage Users — admin only */}
           {isAdmin && (

@@ -53,12 +53,13 @@ export async function mockApp(page,settings={}) {
     }
     if(path==="/api/transactions" && recorded.incomplete) return send({transactions:[]});
     if(path==="/api/transactions" && recorded.ledgerFailure) return send(recorded.ledgerFailure,503);
-    if(path==="/api/transactions") return send({transactions,bondIncome:[],splitEvents:[],savedAt:null,historyAvailable:true});
+    if(path==="/api/transactions") return send({transactions,bondIncome:recorded.bondIncome||[],splitEvents:[],savedAt:null,historyAvailable:true});
     if(path==="/api/price") return send({price:15,rate:5,ticker:"AAA",quotes:{AAA:{price:15}}});
     if(path==="/api/index-quote") return send({price:500});
     if(path==="/api/contributions-history") return send({history:recorded.history||{},planRevision:"rev"});
-    if(path==="/api/fidelity-pending")return send({transactions:[],bondIncome:[],unmapped:[],balanceCandidates:[]});
-    if(path==="/api/perf-history")return send({dates:[],portfolio:[],spy:[],composition:[]});
+    if(path==="/api/fidelity-pending")return send({transactions:[],bondIncome:[],unmapped:[],balanceCandidates:[],...recorded.queue});
+    if(path==="/api/perf-history")return send({dates:[],portfolio:[],spy:[],composition:[],...recorded.performance});
+    if(path==="/api/dividends" && recorded.dividends) return send(recorded.dividends);
     return send({events:[],splits:[],meta:{previousMonthCoverage:{complete:true,pending:[]}}});
   });
   return recorded;

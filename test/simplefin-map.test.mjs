@@ -1966,7 +1966,7 @@ await test('August VT case: the ambiguous 08-21 row goes to review, only 09-22 i
   assert.equal(vt[0].price, 965.3 / 3);
   assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-vt-0821').length, 1);
   assert.equal(out.unmapped.length, 1);
-  assert.match(out.unmapped[0].reason, /manual trade with a different amount/);
+  assert.match(out.unmapped[0].reason, /saved trade has a different amount or date/);
 });
 
 await test('same case with a CSV/manual live row (no simplefinId) dated 08-21 -> 08-21 is held for review', () => {
@@ -2004,7 +2004,7 @@ await test('same case with a CSV/manual live row (no simplefinId) dated 08-21 ->
   assert.equal(vt[0].simplefinId, 'TX-vt-0922');
   assert.equal(vt[0].qty, 3);
   assert.equal(out.unmapped.length, 1);
-  assert.match(out.unmapped[0].reason, /manual trade with a different amount/);
+  assert.match(out.unmapped[0].reason, /saved trade has a different amount or date/);
 });
 
 await test('two UNCOVERED same-ticker rows (no covering live record) both go to unmapped -- no split, no guess', () => {
@@ -2169,7 +2169,7 @@ await test('later legacy buy prevents speculative allocation and prompts review'
   });
   assert.equal(out.transactions.filter((t) => t.ticker === 'VT').length, 0);
   assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-vt-0821').length, 1);
-  assert.match(out.unmapped[0].reason, /manual trade with a different amount/);
+  assert.match(out.unmapped[0].reason, /saved trade has a different amount or date/);
 });
 
 await test('legacy sell with different economics prompts review', () => {
@@ -2200,7 +2200,7 @@ await test('legacy sell with different economics prompts review', () => {
   // ticker, same side, no simplefinId -> silently skipped.
   assert.equal(out.transactions.filter((t) => t.ticker === 'DELL').length, 0);
   assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-dell-sell-0810').length, 1);
-  assert.match(out.unmapped[0].reason, /manual trade with a different amount/);
+  assert.match(out.unmapped[0].reason, /saved trade has a different amount or date/);
 });
 
 await test('Case B full liquidation is unaffected by the side check: an uncovered SELL with no matching holding still liquidates the full known position', () => {
@@ -2314,6 +2314,19 @@ await test('semantic matching is a consumable multiset and chooses the closest c
   const near = { id: 'near', date: '2026-08-21', side: 'buy', ticker: 'VT', economicAmount: 100.01 };
   const live = [{ date: '2026-08-21', side: 'buy', ticker: 'VT', qty: 10, price: 10 }];
   assert.deepEqual(pruneSemanticallyMatchedTrades([near, exact], live), [near]);
+});
+
+await test('an unscoped sale cannot cover fills in two Fidelity accounts', () => {
+  const sale = { ticker:'AAA', date:'2026-08-21', qty:10, price:10, side:'sell' };
+  const accounts = ['one','two'].map(id => fidelityAccount({id, holdings:[], transactions:
+    [40,60].map(amount => ({id:'sale-'+amount,posted:1787270400,amount:String(amount),
+      description:'YOU SOLD EXAMPLE (AAA) (Cash)'}))}));
+  const run = t => mapSimplefinPayload({accounts}, {netQtyByTicker:computeNetQty([t]),liveTransactions:[t]});
+  assert.equal(run(sale).unmapped.filter(row=>row.simplefinId).length,4);
+  const scoped=run({...sale,accountId:'one'});
+  assert.deepEqual(scoped.unmapped.filter(row=>row.simplefinId).map(row=>row.accountId),['two','two']);
+  accounts[0].transactions.forEach(t=>{t.qty=1;});
+  assert.equal(run({...sale,accountId:'one'}).transactions.filter(t=>t.accountId==='one').length,2);
 });
 
 await test('semantic totals accept canonical fee adjustment and one-cent rounding tolerance', () => {
