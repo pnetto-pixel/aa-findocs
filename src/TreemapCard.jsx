@@ -17,7 +17,7 @@ const T = {
   borderSoft: "#1a1e25",
   text: "#ece8e0",
   textDim: "#8a8f99",
-  textFaint: "#5a5f69",
+  textFaint: "#8a8f99",
   gold: "#c9a961",
   green: "#7dd3a4",
   red: "#e88c8c",

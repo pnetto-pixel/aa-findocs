@@ -1,3 +1,4 @@
+import { useDialog } from "./useDialog.js";
 import InfoHelp from "./InfoHelp.jsx";
 import { PreferenceStatus, PurchaseExclusions } from "./RebalanceControls.jsx";
 import { allocationByHolding, exDellAllocation, groupExDellAllocation, holdingsForAllocationScope, rebalanceExclusionOptions, tickerKey, withoutAllocationCash } from "./lib/holdingsAllocation.js";
@@ -9,12 +10,22 @@ import { useContributionDate, useContributionSnapshot, useHoldingsPreferences } 
 import { useState, useEffect, useMemo, useRef, lazy, Suspense } from "react";
 import { Plus, Trash2, RefreshCw, AlertCircle, TrendingUp, TrendingDown, Minus, Upload, Scale, CheckCircle2, ChevronDown, ChevronRight, Lock, LogOut, Search, ArrowUpDown, Download, Wallet, Pencil, X, Eye, EyeOff, Cloud, CloudOff, Bell, LayoutGrid, Info } from "lucide-react";
 import InfoDialog from "./InfoDialog.jsx";
-import TransactionsView, { applySplitToTransactions, saveTransactionsToServer, noteTransactionsSavedAt } from "./Transactions.jsx";
+import { applySplitToTransactions, saveTransactionsToServer } from "./lib/transactionsApi.js";
+import { apiFetch, invalidateLedger } from "./lib/apiClient.js";
+import { useSession, matchingLegacyCopy } from "./lib/useSession.js";
+import { usePositionSave } from "./lib/usePositionSave.js";
+import { useHistoricalFx } from "./lib/useHistoricalFx.js";
+import { validHoldings } from "../lib/records.js";
+import { valuationCoverage, MobileNav, PurchasePreview, ValuationStatus, SaveWarning } from "./PortfolioControls.jsx";
+import "./portfolio.css";
+const TransactionsView = lazy(() => import("./Transactions.jsx"));
+const PlanningView = lazy(() => import("./Planning.jsx"));
+const Backup = lazy(() => import("./Backup.jsx"));
 import { applyBankBondsHolding, BANK_BONDS_ID, computeBankBondsMarketValue } from "./lib/bankBonds.js";
 import { inferAssetClass } from "./lib/parsing.js";
 import { buildHarvestLots, washSaleWarnings, scopeHarvestToHoldings } from "./lib/taxHarvest.js";
 import { TaxHarvestingCard, TaxLotList, TaxStatusTag } from "./TaxHarvesting.jsx";
-import { divCacheHash, setDivCacheEntry } from "./lib/dividendsCache.js";
+
 const PerformanceView = lazy(() => import("./Performance.jsx"));
 // Lazy so recharts (used by the treemap) stays out of the main bundle.
 const TreemapCard = lazy(() => import("./TreemapCard.jsx"));
@@ -32,7 +43,7 @@ const T = {
   borderSoft: "#1a1e25",
   text: "#ece8e0",
   textDim: "#8a8f99",
-  textFaint: "#5a5f69",
+  textFaint: "#8a8f99",
   gold: "#c9a961",
   goldDim: "#7a6840",
   green: "#7dd3a4",
@@ -60,21 +71,10 @@ const UNALLOCATED_COLOR = "#3a3f48";
 
 // Permanent Cash account — cannot be deleted, only value and target editable
 const CASH_ID = "cash-permanent";
-
-// Alert log: how many entries to keep in storage vs. show in the panel.
+// Alert log: how many entries to keep in memory vs. show in the panel.
 const MAX_ALERT_LOG = 50;
 const ALERT_DISPLAY_COUNT = 10;
 
-function alertLogKey(auth) {
-  if (!auth) return "alertLog:anon";
-  if (auth.kind === "google" && auth.email) {
-    return `alertLog:g:${auth.email}`;
-  }
-  if (auth.kind === "password" && auth.password) {
-    return `alertLog:p:${auth.password.slice(0, 8)}`;
-  }
-  return "alertLog:anon";
-}
 
 function ensureCashAccount(list) {
   const arr = Array.isArray(list) ? list : [];
@@ -140,14 +140,6 @@ function timeAgo(iso) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-// Build auth headers based on whether we have a Google token or just a password.
-function authHeaders(auth) {
-  const h = {};
-  if (auth?.googleToken) h["x-google-token"] = auth.googleToken;
-  if (auth?.password) h["x-app-password"] = auth.password;
-  return h;
-}
-
 // Local (not UTC) "today" as YYYY-MM-DD — avoids off-by-one-day issues for
 // users in negative UTC offsets (e.g. Brazil, UTC-3).
 function localTodayISO(d = new Date()) {
@@ -158,9 +150,7 @@ function localTodayISO(d = new Date()) {
 async function fetchPrice(ticker, auth, quoteOnly = false) {
   const params = new URLSearchParams({ ticker });
   if (quoteOnly) params.set("quoteOnly", "1");
-  const res = await fetch(`/api/price?${params.toString()}`, {
-    headers: authHeaders(auth),
-  });
+  const res = await apiFetch(`/api/price?${params.toString()}`);
 
   if (res.status === 401) {
     const err = new Error("Unauthorized");
@@ -182,30 +172,17 @@ async function fetchPrice(ticker, auth, quoteOnly = false) {
   return parsed;
 }
 
-// Triggers a SimpleFin sync (POST, admin-only server-side — a non-admin call
-// just resolves with whatever's already staged rather than throwing, since
-// fetch() doesn't throw on a 403) and reads back the freshest staged
-// balanceCandidates + bondHoldings. Real upstream fetches are throttled to
-// once per 6h server-side (api/fidelity-pending.js) — calls inside that
-// window just return the current staging state. Used by refreshAll/the Bank
-// Bonds "Refresh price" button so Cash/Bank Bonds current values track
-// SimpleFin the same way ticker prices do (jul/2026).
-//
-// This path deliberately does NOT send `?force=1`: it fires on every
-// "Refresh all" and on the Bank Bonds refresh, so the 6h window is what
-// keeps those from hammering the Bridge. Only the explicit "Sync Fidelity"
-// button in Transactions.jsx bypasses the throttle (sep/2026).
+
 async function syncFidelityAndFetchCandidates(auth) {
   try {
-    await fetch("/api/fidelity-pending?resource=sync", {
+    await apiFetch("/api/fidelity-pending?resource=sync", {
       method: "POST",
-      headers: authHeaders(auth),
     });
   } catch {
     // Network hiccup on the sync trigger — the GET below still returns
     // whatever was staged from the last successful sync, so don't bail.
   }
-  const res = await fetch("/api/fidelity-pending", { headers: authHeaders(auth) });
+  const res = await apiFetch("/api/fidelity-pending");
   if (res.status === 401) {
     const err = new Error("Unauthorized");
     err.code = 401;
@@ -226,9 +203,7 @@ async function fetchPricesBatch(tickers, auth, quoteOnly = false) {
   if (!tickers.length) return {};
   const params = new URLSearchParams({ tickers: tickers.join(",") });
   if (quoteOnly) params.set("quoteOnly", "1");
-  const res = await fetch(`/api/price?${params.toString()}`, {
-    headers: authHeaders(auth),
-  });
+  const res = await apiFetch(`/api/price?${params.toString()}`);
   if (res.status === 401) {
     const err = new Error("Unauthorized");
     err.code = 401;
@@ -253,7 +228,7 @@ async function fetchPricesBatch(tickers, auth, quoteOnly = false) {
 
 // Fetch the current USD/BRL rate (how many BRL per 1 USD).
 async function fetchUsdBrlRate(auth) {
-  const res = await fetch("/api/price?fx=USDBRL", { headers: authHeaders(auth) });
+  const res = await apiFetch("/api/price?fx=USDBRL");
   if (res.status === 401) {
     const err = new Error("Unauthorized");
     err.code = 401;
@@ -267,9 +242,7 @@ async function fetchUsdBrlRate(auth) {
 }
 
 async function fetchIndexQuote(symbol, auth) {
-  const res = await fetch(`/api/index-quote?symbol=${encodeURIComponent(symbol)}`, {
-    headers: authHeaders(auth),
-  });
+  const res = await apiFetch(`/api/index-quote?symbol=${encodeURIComponent(symbol)}`);
   if (!res.ok) throw new Error(`Index ${res.status}`);
   const d = await res.json();
   if (d.error) throw new Error(d.error);
@@ -278,16 +251,9 @@ async function fetchIndexQuote(symbol, auth) {
 
 // Server-side holdings sync (Upstash Redis backend)
 
-// Last savedAt read from / written to the server. Sent as expectedSavedAt on
-// PUT so the server can reject the write (409) if another device saved in
-// between — instead of silently overwriting it. Module-level: one account
-// per session.
-let holdingsServerSavedAt = null;
 
 async function fetchHoldingsFromServer(auth) {
-  const res = await fetch("/api/holdings", {
-    headers: authHeaders(auth),
-  });
+  const res = await apiFetch("/api/holdings");
   if (res.status === 401) {
     const err = new Error("Unauthorized");
     err.code = 401;
@@ -307,7 +273,7 @@ async function fetchHoldingsFromServer(auth) {
     throw new Error(msg);
   }
   const data = await res.json();
-  holdingsServerSavedAt = data.savedAt || null;
+  if (!Array.isArray(data.holdings) || typeof data.exists !== "boolean" || !("savedAt" in data)) throw Error("Incomplete account data.");
   return data;
 }
 
@@ -317,7 +283,7 @@ async function fetchHoldingsFromServer(auth) {
 // the UI or throw.
 async function fetchAlertsReadFromServer(auth) {
   try {
-    const res = await fetch("/api/contributions-history?resource=alerts-read", { headers: authHeaders(auth) });
+    const res = await apiFetch("/api/contributions-history?resource=alerts-read");
     if (!res.ok) return [];
     const d = await res.json();
     return Array.isArray(d.readIds) ? d.readIds : [];
@@ -330,9 +296,9 @@ async function fetchAlertsReadFromServer(auth) {
 // since this is just cross-device sync, not the source of truth for the UI.
 function saveAlertsReadToServer(auth, ids) {
   if (!ids || !ids.length) return;
-  fetch("/api/contributions-history?resource=alerts-read", {
+  apiFetch("/api/contributions-history?resource=alerts-read", {
     method: "PUT",
-    headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ add: ids }),
   }).catch(() => {});
 }
@@ -342,15 +308,15 @@ function saveAlertsReadToServer(auth, ids) {
 // decision log can capture it from the same request.
 async function fetchTransactionsForSync(auth, withMeta = false) {
   try {
-    const res = await fetch("/api/transactions", { headers: authHeaders(auth) });
+    const res = await apiFetch("/api/transactions");
     if (!res.ok) return null;
     const d = await res.json();
-    noteTransactionsSavedAt(d.savedAt);
-    if (d.historyAvailable === false || !Array.isArray(d.transactions)) return null;
+
+    if (d.historyAvailable === false || !Array.isArray(d.transactions) || !("savedAt" in d) || !Array.isArray(d.bondIncome) || !Array.isArray(d.splitEvents)) return null;
     const transactions = d.transactions;
     if (withMeta) {
       return {
-        transactions,
+        transactions, savedAt:d.savedAt ?? null,
         splitEvents: Array.isArray(d.splitEvents) ? d.splitEvents : [],
         bondIncome: Array.isArray(d.bondIncome) ? d.bondIncome : [],
       };
@@ -361,61 +327,6 @@ async function fetchTransactionsForSync(auth, withMeta = false) {
   }
 }
 
-// Fires once per session, ~3s after the initial data load: preloads the lazy
-// tab chunks and warms the server-side caches behind the Performance and
-// Dividends tabs by issuing the exact same POST bodies those tabs send on
-// mount. The first tab visit then hits warm Redis caches instead of waiting
-// on live candle / dividend-API fetches ("Fetching performance/dividends").
-// The two perf-history calls run sequentially on purpose — the first warms
-// the shared candle cache, so the composition call doesn't duplicate the
-// same external fetches while both are cold.
-let warmedUp = false;
-function warmUpTabCaches(auth, transactions, bondIncome) {
-  if (warmedUp || !Array.isArray(transactions) || transactions.length === 0) return;
-  warmedUp = true;
-  setTimeout(() => {
-    import("./Performance.jsx").catch(() => {});
-    import("./Dividends.jsx").catch(() => {});
-    import("./Events.jsx").catch(() => {});
-    const headers = { ...authHeaders(auth), "Content-Type": "application/json" };
-    fetch("/api/perf-history", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ transactions }),
-    })
-      .catch(() => {})
-      .then(() =>
-        fetch("/api/perf-history", {
-          method: "POST",
-          headers,
-          body: JSON.stringify({ transactions: [], allTransactions: transactions }),
-        }).catch(() => {})
-      );
-    // Writes into the shared dividends cache (src/lib/dividendsCache.js) so the
-    // prefetch actually benefits the first tab visit's client render, not just
-    // the Redis cache behind api/dividends.js — the hash MUST use the same
-    // normalized payload shape (`{ transactions, bondIncome, day }`) every call
-    // site (Dividends.jsx/Performance.jsx/AporteQuinzenal.jsx) hashes, or this
-    // warm entry silently misses.
-    const day = localTodayISO();
-    const bi = bondIncome || [];
-    const divHash = divCacheHash({ transactions, bondIncome: bi, day });
-    fetch("/api/dividends", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        transactions,
-        bondIncome: bi,
-        todayISO: day,
-      }),
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data) setDivCacheEntry(divHash, data, day);
-      })
-      .catch(() => {});
-  }, 3000);
-}
 
 function computeNetQty(transactions) {
   const net = {};
@@ -596,14 +507,13 @@ function applyTxAssetClass(holdings, transactions) {
 // that could silently drop bonds SimpleFin didn't report), imported at the
 // top of this file.
 
-async function saveHoldingsToServer(auth, holdings) {
-  const res = await fetch("/api/holdings", {
+async function saveHoldingsToServer(auth, holdings, expectedSavedAt) {
+  const res = await apiFetch("/api/holdings", {
     method: "PUT",
     headers: {
-      ...authHeaders(auth),
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ holdings, expectedSavedAt: holdingsServerSavedAt }),
+    body: JSON.stringify({ holdings, expectedSavedAt }),
   });
   if (res.status === 401) {
     const err = new Error("Unauthorized");
@@ -628,15 +538,13 @@ async function saveHoldingsToServer(auth, holdings) {
     throw new Error(msg);
   }
   const data = await res.json();
-  holdingsServerSavedAt = data.savedAt || null;
+  if (!data.savedAt) throw Error("No save confirmation.");
   return data;
 }
 
 // Admin-only: list/invite/remove users from the allowlist.
 async function fetchUsersList(auth) {
-  const res = await fetch("/api/users", {
-    headers: authHeaders(auth),
-  });
+  const res = await apiFetch("/api/users");
   if (res.status === 401) {
     const err = new Error("Unauthorized");
     err.code = 401;
@@ -659,10 +567,9 @@ async function fetchUsersList(auth) {
 }
 
 async function inviteUser(auth, email) {
-  const res = await fetch("/api/users", {
+  const res = await apiFetch("/api/users", {
     method: "POST",
     headers: {
-      ...authHeaders(auth),
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ email }),
@@ -678,14 +585,13 @@ async function inviteUser(auth, email) {
   return await res.json();
 }
 
-async function removeUser(auth, email) {
-  const res = await fetch("/api/users", {
+async function removeUser(auth, email, confirmation) {
+  const res = await apiFetch("/api/users", {
     method: "DELETE",
     headers: {
-      ...authHeaders(auth),
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({ email, action:confirmation ? "purge" : "revoke", confirmation }),
   });
   if (!res.ok) {
     let msg = `Remove ${res.status}`;
@@ -698,23 +604,6 @@ async function removeUser(auth, email) {
   return await res.json();
 }
 
-// Read admin emails from the meta tag (set via Vite from VITE_ADMIN_EMAILS).
-function getAdminEmails() {
-  if (typeof window === "undefined") return [];
-  const meta = document.querySelector('meta[name="admin-emails"]');
-  const raw = meta?.content || "";
-  if (!raw || raw.includes("%")) return []; // Vite placeholder not replaced
-  return raw
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
-}
-
-function isUserAdmin(auth) {
-  if (!auth || auth.kind !== "google" || !auth.email) return false;
-  const admins = getAdminEmails();
-  return admins.includes(auth.email.toLowerCase());
-}
 
 // How long client-side profile info is considered fresh (avoid asking the server for name/class on every refresh).
 const PROFILE_REFRESH_INTERVAL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -832,9 +721,7 @@ function shouldSkipValidationCSV(ticker, assetClass) {
 async function validateTickerForCSV(ticker, assetClass, auth) {
   if (shouldSkipValidationCSV(ticker, assetClass)) return "skipped";
   try {
-    const res = await fetch(`/api/price?ticker=${encodeURIComponent(ticker)}`, {
-      headers: authHeaders(auth),
-    });
+    const res = await apiFetch(`/api/price?ticker=${encodeURIComponent(ticker)}`);
     return res.ok ? "valid" : "invalid";
   } catch {
     return "skipped";
@@ -1004,7 +891,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
     borderSoft: "#1a1e25",
     text: "#ece8e0",
     textDim: "#8a8f99",
-    textFaint: "#5a5f69",
+    textFaint: "#8a8f99",
     gold: "#c9a961",
     goldDim: "#7a6840",
     green: "#7dd3a4",
@@ -1015,6 +902,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
 
   const [step, setStep] = useState("upload");
   const [csvText, setCsvText] = useState("");
+  const allocationDialog=useDialog({title:"Import allocation", onClose, dirty:!!csvText.trim()});
   const [rows, setRows] = useState([]);
   const [parseError, setParseError] = useState("");
   const fileRef = useRef(null);
@@ -1039,6 +927,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
   function handleFileUpload(e) {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+    if (file.size>3700000) return alert("Holdings file exceeds 3.7 MB.");
     const reader = new FileReader();
     reader.onload = (ev) => {
       setCsvText(ev.target.result || "");
@@ -1075,7 +964,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
 
   return (
     <div
-      onClick={onClose}
+      onClick={allocationDialog.requestClose}
       style={{
         position: "fixed",
         inset: 0,
@@ -1091,7 +980,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
         boxSizing: "border-box",
       }}
     >
-      <div
+      <div {...allocationDialog.dialogProps}
         onClick={(e) => e.stopPropagation()}
         style={{
           background: TM.card,
@@ -1126,7 +1015,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
             {step === "upload" ? "Import Allocation CSV" : `Review ${validCount} change${validCount !== 1 ? "s" : ""}`}
           </div>
           <button
-            onClick={onClose}
+            aria-label="Close allocation import" onClick={allocationDialog.requestClose}
             style={{
               background: "transparent",
               border: "none",
@@ -1435,67 +1324,30 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
 }
 
 export default function App() {
-  // Auth state can be either Google or password.
-  //   { kind: 'google', googleToken, email, name, picture }
-  //   { kind: 'password', password }
-  // Persisted in localStorage so user stays logged in.
-  const [auth, setAuth] = useState(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const raw = localStorage.getItem("auth");
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.kind) return parsed;
-      }
-      // Backwards compat: old "app_password" → migrate to new shape
-      const legacyPw = localStorage.getItem("app_password");
-      if (legacyPw) return { kind: "password", password: legacyPw };
-    } catch (e) {}
-    return null;
-  });
-
-  function handleGoogleLogin(googleToken, claims) {
-    const next = {
-      kind: "google",
-      googleToken,
-      email: claims.email,
-      name: claims.name,
-      picture: claims.picture,
-    };
-    localStorage.setItem("auth", JSON.stringify(next));
-    localStorage.removeItem("app_password");
-    setAuth(next);
-  }
-
-  function handlePasswordLogin(pw) {
-    const next = { kind: "password", password: pw };
-    localStorage.setItem("auth", JSON.stringify(next));
-    localStorage.removeItem("app_password");
-    setAuth(next);
-  }
-
-  function handleLogout() {
-    localStorage.removeItem("auth");
-    localStorage.removeItem("app_password");
-    setAuth(null);
-  }
-
-  if (!auth) {
-    return <LoginGate onGoogleAuth={handleGoogleLogin} onPasswordAuth={handlePasswordLogin} />;
-  }
-
-  return (
-    <PortfolioTracker
-      auth={auth}
-      onLogout={handleLogout}
-      onAuthFail={handleLogout}
-    />
-  );
+  const {phase,auth,login,logout,forget,retry}=useSession();
+  if (phase==="checking") return <main className="gate" role="status">Checking session…</main>;
+  if (phase==="offline") return <main className="gate" role="alert">Session unavailable. Connect to verify access or finish signing out.
+    <button onClick={retry}>Retry</button></main>;
+  if (!auth) return <LoginGate onGoogleAuth={token=>login({googleToken:token})} onPasswordAuth={password=>login({password})} />;
+  return <PortfolioTracker key={auth.context} auth={auth} onLogout={logout} onAuthFail={forget} />;
 }
 
 function PortfolioTracker({ auth, onLogout, onAuthFail }) {
-  // View switcher (Dashboard | Transactions). Lazy-loaded.
-  const [activeView, setActiveView] = useState("dashboard");
+  // Keep navigation in one place to guard pending edits.
+  const [activeView, navigate] = useState("dashboard");
+  const planDirty = useRef(false);
+  function setActiveView(next) {
+    if (activeView===next) return;
+    if (planDirty.current && !window.confirm("Leave Planning and discard unsaved edits?")) return;
+    planDirty.current=false;
+    navigate(next);
+    window.scrollTo(0,0);
+  }
+  const [income,setIncome]=useState([]);
+  const [txSavedAt,setTxSavedAt]=useState(null);
+  const [feedStatus,setFeedStatus]=useState("Checking feed…");
+  const [legacy,setLegacy]=useState(null);
+  const [readFailed,setReadFailed]=useState(false);
   const settings = useHoldingsPreferences(auth, onAuthFail);
   const { preferences } = settings;
   const { allocationView, grouping: chartGrouping, strategy, washProtection } = preferences;
@@ -1508,11 +1360,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   const [rebalanceFx, setRebalanceFx] = useState(null);
   const [busyIds, setBusyIds] = useState({});
   const [refreshing, setRefreshing] = useState(false);
-  // Live USD/BRL rate (BRL per 1 USD), cached locally for offline/first paint.
-  const [usdBrlRate, setUsdBrlRate] = useState(() => {
-    const v = parseFloat(localStorage.getItem("usdBrlRate"));
-    return isFinite(v) && v > 0 ? v : null;
-  });
+  const [usdBrlRate, setUsdBrlRate] = useState(null);
   const [showRebalance, setShowRebalance] = useState(false);
   const [showTreemap, setShowTreemap] = useState(false);
   const [standardBudget, setStandardBudget] = useState("");
@@ -1524,28 +1372,11 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   // splits not yet reflected in the history nor decided on.
   const [transactions, setTransactions] = useState([]);
   const [splitEvents, setSplitEvents] = useState([]);
+  const [splitRevision,reviseSplits]=useState(0);
   const [pendingSplits, setPendingSplits] = useState([]);
   const [alertPanelOpen, setAlertPanelOpen] = useState(false);
   const [splitActionInFlight, setSplitActionInFlight] = useState(null); // key of split being processed
-  // Rolling log of dividend/earnings/bond-maturity alerts, bundled by the date
-  // each was first detected ("sentDate"). Persisted in localStorage; read state
-  // and last-10 display are derived from it.
-  const [alertLog, setAlertLog] = useState(() => {
-    const key = alertLogKey(auth);
-    try {
-      const raw = localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
-      // One-time migration from legacy unscoped key
-      const legacy = localStorage.getItem("alertLog");
-      if (legacy) {
-        const parsed = JSON.parse(legacy);
-        localStorage.setItem(key, legacy);
-        localStorage.removeItem("alertLog");
-        return parsed;
-      }
-    } catch {}
-    return [];
-  });
+  const [alertLog, setAlertLog] = useState([]);
   // Alert ids the server says are already read on some other device. Populated
   // once by the load effect (fetchAlertsReadFromServer) and consulted by
   // mergeAlerts so a newly-detected alert that was already read elsewhere
@@ -1607,7 +1438,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   const [sp500Loading, setSp500Loading] = useState(false);
 
   // Manage Users (admin only)
-  const isAdmin = useMemo(() => isUserAdmin(auth), [auth]);
+  const isAdmin = auth.admin;
   const [usersOpen, setUsersOpen] = useState(false);
   const [usersList, setUsersList] = useState([]);
   const [usersLoading, setUsersLoading] = useState(false);
@@ -1648,14 +1479,15 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     }
   }
 
-  async function handleRemoveUser(email) {
-    const ok = window.confirm(
-      `Remove ${email}? Their portfolio data will also be deleted.`
-    );
-    if (!ok) return;
+  async function handleRemoveUser(email,purge) {
+    let confirmation;
+    if (purge) {
+      confirmation=window.prompt("Permanently erase all financial records for "+email+"? Type their email to confirm.");
+      if (confirmation!==email) return;
+    } else if (!window.confirm("Revoke "+email+"? Their saved portfolio will be retained.")) return;
     setUsersError("");
     try {
-      await removeUser(auth, email);
+      await removeUser(auth, email, confirmation);
       await loadUsers();
     } catch (e) {
       setUsersError(e.message || "Remove failed");
@@ -1711,73 +1543,36 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     } catch (e) {}
   }, [valuesHidden]);
   // Persist the alert log so read state and bundling survive reloads.
+  const saver=usePositionSave(holdings,setHoldings,loaded && !readFailed && transactionPhase==="ready",
+    (rows,revision)=>saveHoldingsToServer(auth,rows,revision),
+    async()=>{ const r=await fetchHoldingsFromServer(auth); return {...r,holdings:ensureCashAccount(r.holdings)}; });
+  const {state:syncState, savedAt:lastSavedAt}=saver;
+  function recordLedger(meta) {
+    setTransactions(meta.transactions);
+    setIncome(meta.bondIncome);
+    setSplitEvents(meta.splitEvents);
+    setTxSavedAt(meta.savedAt);
+  }
   useEffect(() => {
-    try {
-      localStorage.setItem(alertLogKey(auth), JSON.stringify(alertLog));
-    } catch (e) {}
-  }, [alertLog, auth]);
-
-  // Sync state: tracks server-side persistence health.
-  // "loading" while initial load; "synced" when up-to-date; "saving" mid-write;
-  // "offline" if server unreachable (using local cache); "local-only" if Redis not configured.
-  const [syncState, setSyncState] = useState("loading");
-  const [lastSavedAt, setLastSavedAt] = useState(null);
-
-  // Load holdings: try server first, fall back to localStorage cache.
-  // First-time migration: if server has nothing but localStorage has data, push it up.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      // Always read local cache immediately so the UI has something to render
-      let localData = null;
+    let cancelled=false;
+    (async()=>{
       try {
-        const raw = localStorage.getItem("holdings");
-        if (raw) localData = JSON.parse(raw);
-      } catch (e) {}
-
-      try {
-        const result = await fetchHoldingsFromServer(auth);
-        if (cancelled) return;
-
-        let loadedHoldings;
-        if (result.exists && Array.isArray(result.holdings)) {
-          // Server has data → use it
-          loadedHoldings = ensureCashAccount(result.holdings);
-          setSyncState("synced");
-        } else if (localData && Array.isArray(localData) && localData.length > 0) {
-          // Server empty but local has data → migrate up
-          loadedHoldings = ensureCashAccount(localData);
-          try {
-            const saveResult = await saveHoldingsToServer(auth, loadedHoldings);
-            if (!cancelled) {
-              setLastSavedAt(saveResult.savedAt);
-              setSyncState("synced");
-            }
-          } catch (e) {
-            if (!cancelled) setSyncState("offline");
-          }
-        } else {
-          // Both empty → fresh start, but cash always present
-          loadedHoldings = ensureCashAccount([]);
-          setSyncState("synced");
-        }
-
-        // Sync qty of auto holdings from the transactions log
         const txRevision = ++transactionGeneration.current;
-        const txMeta = await fetchTransactionsForSync(auth, true);
-        const txs = txMeta ? txMeta.transactions : null;
-        const loadedSplitEvents = txMeta ? txMeta.splitEvents : [];
-        const loadedBondIncome = txMeta ? txMeta.bondIncome : [];
-        if (!cancelled && txRevision === transactionGeneration.current) setTransactionPhase(txs ? "ready" : "unavailable");
-        if (!cancelled && txs && txRevision === transactionGeneration.current) {
-          setTransactions(txs);
-          setSplitEvents(loadedSplitEvents);
-          // Non-blocking: surface any unreflected splits via the Bell badge.
-          refreshPendingSplits(txs, loadedSplitEvents);
-          // Cross-device "read" sync: fetch which alert ids were marked read
-          // on any device, stash them for mergeAlerts, and overlay them onto
-          // the alert log already loaded from localStorage so a device that
-          // was marked read elsewhere shows up as read here too.
+        // Fetch both books within the same authenticated tab. Do not display
+        // or make either one writable until both reads have succeeded.
+        const [result, txMeta] = await Promise.all([
+          fetchHoldingsFromServer(auth), fetchTransactionsForSync(auth, true),
+        ]);
+        if (cancelled || txRevision!==transactionGeneration.current) return;
+        if (!txMeta) throw Error("Unable to load transactions.");
+        let loadedHoldings=ensureCashAccount(result.holdings);
+        saver.reset(loadedHoldings,result.savedAt);
+        setLegacy(matchingLegacyCopy(result.holdings));
+        const {transactions:txs,splitEvents:loadedSplitEvents,bondIncome:loadedBondIncome}=txMeta;
+        setTransactionPhase("ready");
+        {
+          recordLedger(txMeta);
+          refreshPendingSplits(txs,loadedSplitEvents);
           fetchAlertsReadFromServer(auth).then((readIds) => {
             if (cancelled || !readIds.length) return;
             const readSet = new Set(readIds);
@@ -1787,20 +1582,10 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             );
           });
           refreshAlerts(txs, loadedBondIncome);
-          // SimpleFin/Fidelity feed heartbeat (Fase 3) — admin-only, same
-          // fire-and-forget spot as the other alert refreshers above.
-          if (isAdmin) refreshSimplefinHeartbeat();
-          // Warm the tabs the user visits next: preload the lazy JS chunks
-          // and fire the exact POSTs Performance/Dividends will make, so the
-          // server-side Redis caches (candles, dividends, composition) are
-          // hot before the first tab switch. Delayed so it never competes
-          // with the initial quote fetches for bandwidth.
-          warmUpTabCaches(auth, txs, loadedBondIncome);
-          let didChange = false;
+          if (auth.feedOwner) refreshSimplefinHeartbeat();
           const patched = applyTxQty(loadedHoldings, computeNetQty(txs));
           if (patched) {
             loadedHoldings = patched;
-            didChange = true;
           }
           // Bugfix aug/2026: recompute assetClass from the transaction log —
           // also doubles as a one-time backfill for any holding whose stored
@@ -1808,7 +1593,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           const classPatched = applyTxAssetClass(loadedHoldings, txs);
           if (classPatched) {
             loadedHoldings = classPatched;
-            didChange = true;
           }
           // Item 37: sync the aggregated "US Bank Bonds" manual holding value
           // (current value + cost basis, both derived from the transaction
@@ -1818,33 +1602,14 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           const bbPatched = applyBankBondsHolding(loadedHoldings, txs, hasBankBondTx);
           if (bbPatched) {
             loadedHoldings = bbPatched;
-            didChange = true;
-          }
-          if (didChange) {
-            saveHoldingsToServer(auth, loadedHoldings).catch(() => {});
           }
         }
-
+        if (!cancelled) setHoldings(loadedHoldings);
+      } catch {
         if (!cancelled) {
-          setHoldings(loadedHoldings);
-          try {
-            localStorage.setItem("holdings", JSON.stringify(loadedHoldings));
-          } catch (e) {}
+          setReadFailed(true);
+          setTransactionPhase("unavailable");
         }
-      } catch (e) {
-        if (cancelled) return;
-        if (e.code === 401) {
-          onAuthFail();
-          return;
-        }
-        setTransactionPhase("unavailable");
-        // Server unreachable or Redis not configured → use local cache
-        if (localData && Array.isArray(localData)) {
-          setHoldings(ensureCashAccount(localData));
-        } else {
-          setHoldings(ensureCashAccount([]));
-        }
-        setSyncState(e.code === 503 ? "local-only" : "offline");
       } finally {
         if (!cancelled) setLoaded(true);
       }
@@ -1861,41 +1626,25 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Save holdings: debounced server write + immediate localStorage cache.
-  useEffect(() => {
-    if (!loaded) return;
-    // Cache locally immediately (so a reload always has the latest)
-    try {
-      localStorage.setItem("holdings", JSON.stringify(holdings));
-    } catch (e) {}
-
-    // Skip server save if we know it's unavailable
-    if (syncState === "local-only") return;
-
-    // Debounce: wait 1500ms after the last change before saving to server
-    const handle = setTimeout(async () => {
-      setSyncState("saving");
-      try {
-        const result = await saveHoldingsToServer(auth, holdings);
-        setLastSavedAt(result.savedAt);
-        setSyncState("synced");
-      } catch (e) {
-        if (e.code === 401) {
-          onAuthFail();
-          return;
-        }
-        if (e.code === 409) {
-          setSyncState("offline");
-          setToast({ kind: "error", message: e.message });
-          return;
-        }
-        setSyncState("offline");
-      }
-    }, 1500);
-
-    return () => clearTimeout(handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [holdings, loaded]);
+  useEffect(()=>{
+    if (!loaded || readFailed || activeView==="transactions") return;
+    async function revalidate() {
+      if (document.hidden) return;
+      const generation=++transactionGeneration.current;
+      const data=await fetchTransactionsForSync(auth,true);
+      if (generation!==transactionGeneration.current) return;
+      if (!data) return setTransactionPhase("unavailable");
+      recordLedger(data);
+      handleTransactionsChange(data.transactions,data.bondIncome,data.savedAt,data.splitEvents);
+    }
+    window.addEventListener("focus",revalidate);
+    document.addEventListener("visibilitychange",revalidate);
+    return ()=>{
+      transactionGeneration.current++;
+      window.removeEventListener("focus",revalidate);
+      document.removeEventListener("visibilitychange",revalidate);
+    };
+  },[loaded,readFailed,activeView]);
 
   // Compute current value for any holding type (always in USD)
   function holdingValue(h) {
@@ -1927,25 +1676,23 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     [holdings, usdBrlRate]
   );
 
-  // Monthly TOTAL net-worth snapshot (write-side). Unlike the perf-history
-  // series (which excludes Cash/Unallocated/BRA Fixed Income — no price
-  // history), this records the live total so a true "all assets" history
-  // accumulates organically from now on. Debounced so it fires once after
-  // prices settle; idempotent overwrite of the current month per PUT.
-  useEffect(() => {
-    if (!loaded || !(totalValue > 0)) return;
-    if (syncState === "local-only") return;
-    const handle = setTimeout(() => {
-      const month = localTodayISO().slice(0, 7);
-      fetch("/api/contributions-history?resource=networth-history", {
-        method: "PUT",
-        headers: { ...authHeaders(auth), "Content-Type": "application/json" },
-        body: JSON.stringify({ month, value: totalValue }),
-      }).catch(() => {});
-    }, 5000);
-    return () => clearTimeout(handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded, totalValue]);
+  const coverage=useMemo(()=>valuationCoverage(holdings,usdBrlRate),[holdings,usdBrlRate]);
+  const [snapshotError,setSnapshotError]=useState(false);
+  useEffect(()=>{
+    if (!loaded || !(totalValue>0) || syncState!=="synced" || !lastSavedAt ||
+        transactionPhase!=="ready" || !coverage.complete || refreshing) return;
+    const handle=setTimeout(async()=>{
+      try {
+        const res=await apiFetch("/api/contributions-history?resource=networth-history",{
+          method:"PUT",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({month:localTodayISO().slice(0,7),value:totalValue,complete:true,
+            holdingsRevision:lastSavedAt,transactionsRevision:txSavedAt}),
+        });
+        setSnapshotError(!res.ok);
+      } catch {setSnapshotError(true);}
+    },5000);
+    return ()=>clearTimeout(handle);
+  },[loaded,totalValue,syncState,lastSavedAt,txSavedAt,transactionPhase,coverage,refreshing]);
 
   const totalTarget = useMemo(
     () => holdings.reduce((s, h) => s + (h.target || 0), 0),
@@ -1956,7 +1703,8 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   const displayHoldings = useMemo(() => holdingsForAllocationScope(holdings, allocationView), [holdings, allocationView]);
   const exDell = useMemo(() => exDellAllocation(holdings, rebalanceFx), [holdings, rebalanceFx]);
   const displayAllocations = useMemo(() => isExDell ? allocationByHolding(exDell) : null, [isExDell, exDell]);
-  const displayTotal = isExDell ? (exDell.complete ? exDell.total : null) : totalValue;
+  const displayCoverage=isExDell ? valuationCoverage(displayHoldings,usdBrlRate) : coverage;
+  const displayTotal = !displayCoverage.complete ? null : isExDell ? (exDell.complete ? exDell.total : null) : totalValue;
   const displayTarget = isExDell ? (exDell.targetSum > 0 ? 100 : null) : totalTarget;
 
   const deltaColorMap = useMemo(() => {
@@ -2075,15 +1823,16 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     // ahead of the auto-holdings early return below, since Cash/Bank Bonds
     // are manual holdings and wouldn't otherwise be touched by this function.
     // Non-blocking: it applies its own setHoldings patches independently.
-    refreshFromSimplefin();
+    if (auth.feedOwner) refreshFromSimplefin();
 
     const txRevision = ++transactionGeneration.current;
     setTransactionPhase("loading");
-    const txsPromise = fetchTransactionsForSync(auth).then(txs => {
-      if (txRevision !== transactionGeneration.current) return null;
-      if (txs) setTransactions(txs);
-      setTransactionPhase(txs ? "ready" : "unavailable");
-      return txs;
+    invalidateLedger();
+    const txsPromise = fetchTransactionsForSync(auth,true).then(data=>{
+      if (txRevision!==transactionGeneration.current) return null;
+      if (data) { recordLedger(data); handleTransactionsChange(data.transactions,data.bondIncome,data.savedAt,data.splitEvents); }
+      setTransactionPhase(data ? "ready" : "unavailable");
+      return data?.transactions;
     });
     settings.reload();
     const autoHoldings = holdings.filter((h) => h.type !== "manual");
@@ -2212,14 +1961,17 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
       const rate = await fetchUsdBrlRate(auth);
       setUsdBrlRate(rate);
       setRebalanceFx(rate);
-      try { localStorage.setItem("usdBrlRate", String(rate)); } catch (e) {}
+
     } catch (e) {
       if (e.code === 401) onAuthFail();
       // otherwise keep the cached rate
     }
   }
 
-  function handleTransactionsChange(txs) {
+  function handleTransactionsChange(txs, newIncome, revision, events=splitEvents) {
+    if (Array.isArray(newIncome)) setIncome(newIncome);
+    if (revision!==undefined) setTxSavedAt(revision);
+    if (events!==splitEvents) setSplitEvents(events);
     transactionGeneration.current++;
     setTransactionPhase("ready");
     const netQty = computeNetQty(txs);
@@ -2235,7 +1987,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     });
     // Mirror the log for split detection and re-check pending splits.
     setTransactions(txs);
-    refreshPendingSplits(txs, splitEvents);
+    refreshPendingSplits(txs, events);
   }
 
   // Detect splits/groupings present in market data but not yet reflected in the
@@ -2247,9 +1999,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
         setPendingSplits([]);
         return;
       }
-      const res = await fetch("/api/split-detect", {
+      const res = await apiFetch("/api/split-detect", {
         method: "POST",
-        headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tickers }),
       });
       if (!res.ok) return;
@@ -2369,9 +2121,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
         ),
       ];
       if (!tickers.length) return;
-      const res = await fetch("/api/events", {
+      const res = await apiFetch("/api/events", {
         method: "POST",
-        headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tickers }),
       });
       if (!res.ok) return;
@@ -2493,9 +2245,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   // re-detected once resolved).
   async function refreshSimplefinHeartbeat() {
     try {
-      const res = await fetch("/api/fidelity-pending?resource=status", {
-        headers: authHeaders(auth),
-      });
+      const res = await apiFetch("/api/fidelity-pending?resource=status");
       if (!res.ok) return;
       const data = await res.json();
       const todayISO = localTodayISO();
@@ -2504,15 +2254,16 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
       const lastSyncMs = data.lastSync ? new Date(data.lastSync).getTime() : null;
       const isStale = lastSyncMs == null || Date.now() - lastSyncMs > STALE_MS;
       const hasError = !!data.lastError;
+      setFeedStatus(hasError ? "Feed unavailable" : "Feed · "+timeAgo(data.lastSync));
       if (hasError || isStale) {
         let message;
         if (hasError) {
-          message = `SimpleFin: falha ao sincronizar — ${data.lastError}`;
+          message="SimpleFin sync failed. Review Transactions.";
         } else if (!data.lastSync) {
-          message = "SimpleFin: nunca sincronizado";
+          message="SimpleFin has not synced yet.";
         } else {
           const days = Math.floor((Date.now() - lastSyncMs) / 86400000);
-          message = `SimpleFin: sem sincronizar ha ${days} dia${days === 1 ? "" : "s"}`;
+          message="SimpleFin last synced "+days+" days ago.";
         }
         mergeAlerts(
           [
@@ -2555,7 +2306,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     ];
     try {
       // Omit bondIncome → server preserves the existing value.
-      await saveTransactionsToServer(auth, next, undefined, nextSplitEvents);
+      const saved=await saveTransactionsToServer(auth,next,undefined,nextSplitEvents,undefined,txSavedAt);
+      setTxSavedAt(saved.savedAt);
+      reviseSplits(n=>n+1);
     } catch (e) {
       setToast({ kind: "error", message: `Split save failed: ${e.message || "error"}` });
       setSplitActionInFlight(null);
@@ -2571,7 +2324,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             p.numerator === sp.numerator && p.denominator === sp.denominator)
       )
     );
-    handleTransactionsChange(next); // cascade: applyTxQty + perf cache invalidation
+    handleTransactionsChange(next,undefined,undefined,nextSplitEvents);
   }
 
   // Dismiss a pending split: record the decision so it never re-surfaces.
@@ -2591,7 +2344,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
       },
     ];
     try {
-      await saveTransactionsToServer(auth, transactions, undefined, nextSplitEvents);
+      const saved=await saveTransactionsToServer(auth,transactions,undefined,nextSplitEvents,undefined,txSavedAt);
+      setTxSavedAt(saved.savedAt);
+      reviseSplits(n=>n+1);
     } catch (e) {
       setToast({ kind: "error", message: `Dismiss failed: ${e.message || "error"}` });
       setSplitActionInFlight(null);
@@ -2646,7 +2401,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             : h
         )
       );
-      setToast({ kind: "success", message: `Cash updated to ${candidate.proposed}` });
+      setToast({kind:"success", message:"Cash balance updated."});
       return;
     }
     if (candidate.kind === "bank-bonds") {
@@ -2752,6 +2507,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   // ticker-price refresh, never something that should surface as an error on
   // the Holdings tab.
   async function refreshFromSimplefin() {
+    if (!auth.feedOwner) return;
     try {
       const { balanceCandidates, bondHoldings } = await syncFidelityAndFetchCandidates(auth);
       for (const c of balanceCandidates) {
@@ -2759,6 +2515,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           applyFidelityBalanceUpdate(c, bondHoldings);
         }
       }
+      refreshSimplefinHeartbeat();
     } catch (e) {
       if (e.code === 401) onAuthFail();
     }
@@ -2820,7 +2577,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
       }
       return [...updated, ...toAdd];
     });
-    saveHoldingsToServer(auth, holdings).catch(() => {});
+
     setShowCSVImport(false);
     const n = actionRows.length;
     setToast({ kind: "success", message: `Imported ${n} holding${n !== 1 ? "s" : ""} updated` });
@@ -2920,14 +2677,14 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     setEditingClassValue("");
   }
 
-  function exportData() {
-    const blob = new Blob([JSON.stringify({ holdings, exportedAt: new Date().toISOString() }, null, 2)], {
+  function exportData(source=holdings) {
+    const blob = new Blob([JSON.stringify({ holdings:source, exportedAt: new Date().toISOString() }, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `portfolio-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = "portfolio-holdings-"+localTodayISO()+".json";
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -2935,17 +2692,18 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   }
 
   function importData(file) {
-    if (!file) return;
+    if (!file || valuesHidden || syncState!=="synced") return;
+    if (file.size>3700000) return alert("Holdings file exceeds 3.7 MB.");
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const parsed = JSON.parse(e.target.result);
         const incoming = Array.isArray(parsed) ? parsed : parsed.holdings;
-        if (!Array.isArray(incoming)) throw new Error("Invalid format");
+        if (!validHoldings(incoming)) throw new Error("Invalid positions. Check IDs, quantities, prices and currencies.");
         if (!confirm(`Replace your current ${holdings.length} holdings with ${incoming.length} from backup?`)) return;
         setHoldings(ensureCashAccount(incoming));
       } catch (err) {
-        alert(`Import failed: ${err.message}`);
+        alert("Invalid holdings file. No changes made.");
       }
     };
     reader.readAsText(file);
@@ -2994,40 +2752,36 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   const washWarnings = useMemo(() => washSaleWarnings(transactions, taxToday), [transactions, taxToday]);
 
   const dynamicOpen = showRebalance && strategy === "dynamic" && activeView === "dashboard";
+  const budgetFx=useHistoricalFx(auth,transactions,dynamicOpen,onAuthFail);
   const contributionSnapshot = useContributionSnapshot(auth, dynamicOpen, contributionDate.slice(0, 7), onAuthFail);
   useEffect(() => {
     if (!dynamicOpen || !loaded) return;
     const refresh = async () => {
       const generation = ++transactionGeneration.current;
       setTransactionPhase("loading");
-      const txs = await fetchTransactionsForSync(auth);
-      if (generation !== transactionGeneration.current) return;
-      if (txs) setTransactions(txs);
-      setTransactionPhase(txs ? "ready" : "unavailable");
+      const data=await fetchTransactionsForSync(auth,true);
+      if (generation!==transactionGeneration.current) return;
+      if (data) {
+        recordLedger(data);
+        handleTransactionsChange(data.transactions,data.bondIncome,data.savedAt,data.splitEvents);
+      } else setTransactionPhase("unavailable");
     };
     refresh();
-    const visible = () => { if (!document.hidden) refresh(); };
-    const timer = setInterval(visible, 30000);
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", visible);
-    return () => {
-      clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", visible);
-    };
+    const timer=setInterval(()=>{ if (!document.hidden) refresh(); },30000);
+    return ()=>{clearInterval(timer); transactionGeneration.current++;};
   }, [dynamicOpen, loaded, auth]);
   const contributionPlan = useMemo(() => contributionSnapshot.phase === "ready" && transactionPhase === "ready"
-    ? contributionBudgetForDate(contributionSnapshot.snapshot, transactions, rebalanceFx, contributionDate) : null,
-    [contributionSnapshot.snapshot, contributionSnapshot.phase, transactionPhase, transactions, rebalanceFx, contributionDate]);
+    ? contributionBudgetForDate(contributionSnapshot.snapshot, transactions, budgetFx.rates, contributionDate) : null,
+    [contributionSnapshot.snapshot, contributionSnapshot.phase, transactionPhase, transactions, budgetFx.rates, contributionDate]);
   const budgetCents = contributionPlan ? dollarsToBudgetCents(contributionPlan.currentRemaining) : null;
   const monthRemainingCents = contributionPlan ? dollarsToBudgetCents(contributionPlan.monthRemaining) : null;
   const dynamicError = settings.phase !== "ready" ? null
     : transactionPhase !== "ready" ? transactionPhase === "loading"
       ? "Loading transaction history…" : "Transaction history is unavailable. Refresh to evaluate recommendations."
     : contributionSnapshot.phase === "loading" ? "Loading contribution plan…"
-    : budgetCents == null ? "Current contribution plan is unavailable. Check Contributions."
+    : budgetFx.loading ? "Loading historical exchange rates…" : budgetCents == null ? "Check Contributions for the plan or missing exchange rates."
     : budgetCents === 0 ? "No purchase budget remains for this contribution period."
-    : syncState === "offline" || syncState === "local-only" || syncState === "loading" ? "Server Holdings are unavailable. Refresh Holdings before continuing."
+    : syncState!=="synced" ? "Waiting for confirmed Holdings."
     : !exDell.complete ? "Ex-DELL allocation is missing a value or exchange rate."
     : !investedExDell.targetSum ? "Set an allocation target for a non-Cash holding outside DELL."
     : null;
@@ -3248,8 +3002,13 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
 
   // Bell badge: unreviewed splits + unread alerts.
   const unreadAlertCount = alertLog.filter((a) => !a.read).length;
+  const statusDialog=useDialog({open:!!alertModal,title:alertModal?.title||"Refresh",onClose:()=>setAlertModal(null)});
+  const alertsDialog=useDialog({open:alertPanelOpen,title:"Alerts",onClose:()=>setAlertPanelOpen(false)});
   const alertBadgeCount = pendingSplits.length + unreadAlertCount;
-
+  if (!loaded || readFailed) return <main className="gate" role="status">
+    {readFailed ? <>Unable to verify the portfolio and transaction history. Saving is paused.
+    <button onClick={()=>location.reload()}>Retry</button></> : "Loading portfolio…"}
+    <button onClick={onLogout}>Sign out</button></main>;
   return (
     <>
       <style>{FONT_IMPORT}</style>
@@ -3265,7 +3024,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
         .card-enter { animation: fadeIn 0.25s ease-out; }
       `}</style>
 
-      <div
+      <div className="app-shell" data-private={valuesHidden}
         style={{
           minHeight: "100vh",
           background: T.bg,
@@ -3294,9 +3053,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 backdropFilter: "blur(2px)",
                 overflowY: "auto",
               }}
-              onClick={() => setAlertModal(null)}
+              onClick={statusDialog.requestClose}
             >
-              <div
+              <div {...statusDialog.dialogProps}
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   background: T.card,
@@ -3388,9 +3147,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 paddingRight: "max(16px, env(safe-area-inset-right, 0px))",
                 overflowY: "auto",
               }}
-              onClick={() => setAlertPanelOpen(false)}
+              onClick={alertsDialog.requestClose}
             >
-              <div
+              <div {...alertsDialog.dialogProps}
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   background: T.cardElev,
@@ -3440,7 +3199,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                                 padding: "4px 8px",
                                 borderRadius: 3,
                                 fontFamily: FONT_MONO,
-                                fontSize: 9,
+                                fontSize: 11,
                                 letterSpacing: "0.1em",
                                 textTransform: "uppercase",
                               }}
@@ -3449,7 +3208,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                             </button>
                           )}
                           <button
-                            onClick={() => setAlertPanelOpen(false)}
+                            aria-label="Close alerts" onClick={alertsDialog.requestClose}
                             style={{
                               background: "transparent",
                               border: "none",
@@ -3512,7 +3271,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                                 <div
                                   style={{
                                     fontFamily: FONT_MONO,
-                                    fontSize: 9,
+                                    fontSize: 11,
                                     color: T.textFaint,
                                     marginTop: 3,
                                     letterSpacing: "0.1em",
@@ -3530,7 +3289,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                               <div
                                 style={{
                                   fontFamily: FONT_MONO,
-                                  fontSize: 9,
+                                  fontSize: 11,
                                   letterSpacing: "0.15em",
                                   textTransform: "uppercase",
                                   color: T.textFaint,
@@ -3589,11 +3348,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                                             ? `Dividend paid: ${maskMoney(a.total, valuesHidden)}`
                                             : a.message}
                                         </span>
-                                        {a.detail && (
-                                          <div style={{ fontFamily: FONT_MONO, fontSize: 9, color: T.textFaint, marginTop: 2 }}>
-                                            {isDividend && a.total > 0 && valuesHidden
-                                              ? `${fmtNum(a.qtyHeld)} sh`
-                                              : a.detail}
+                                        {a.detail && !valuesHidden && (
+                                          <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, marginTop: 2 }}>
+                                            {a.detail}
                                           </div>
                                         )}
                                       </div>
@@ -3716,7 +3473,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 marginBottom: 4,
               }}
             >
-              <div style={{ display: "flex", gap: 6 }}>
+              <div className="account-tools" style={{ display:"flex", gap:6 }}>
                 {/* App version (package.json "version", format v0.0.0),
                     injected by Vite at build time. Bump the version on every
                     deploy so this number always identifies what's live —
@@ -3727,7 +3484,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     alignSelf: "center",
                     marginRight: 4,
                     fontFamily: FONT_MONO,
-                    fontSize: 9,
+                    fontSize: 11,
                     letterSpacing: "0.08em",
                     color: T.textFaint,
                     whiteSpace: "nowrap",
@@ -3735,7 +3492,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 >
                   {__APP_VERSION__}
                 </span>
-                <button
+                <button className="refresh-all" aria-label="Refresh all"
                   onClick={refreshAll}
                   disabled={refreshing || holdings.length === 0}
                   style={{
@@ -3752,9 +3509,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                   }}
                 >
                   <RefreshCw size={11} className={refreshing ? "spin" : ""} />
-                  {refreshing ? "Refreshing" : "Refresh all"}
+                  <span>{refreshing ? "Refreshing" : "Refresh all"}</span>
                 </button>
-                <button
+                <button aria-label={valuesHidden ? "Show values and quantities" : "Hide values and quantities"}
                   onClick={() => setValuesHidden((v) => !v)}
                   title={valuesHidden ? "Show values" : "Hide values"}
                   style={{
@@ -3800,7 +3557,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                         background: T.gold,
                         color: "#0b0d10",
                         fontFamily: "'JetBrains Mono', monospace",
-                        fontSize: 9,
+                        fontSize: 11,
                         fontWeight: 700,
                         lineHeight: "15px",
                         textAlign: "center",
@@ -3825,7 +3582,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                   />
                 )}
                 <button
-                  onClick={onLogout}
+                  aria-label="Sign out" onClick={()=>{if ((!planDirty.current && syncState==="synced") || confirm("Discard unsaved changes and sign out?")) onLogout();}}
                   title={auth?.email ? `Sign out (${auth.email})` : "Sign out"}
                   style={{
                     background: "transparent",
@@ -3851,22 +3608,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 textAlign: "right",
               }}
             >
-              Last Refreshed · {(() => {
-                const times = holdings
-                  .map((h) => h.lastUpdated)
-                  .filter(Boolean)
-                  .map((t) => new Date(t).getTime())
-                  .filter((n) => !isNaN(n));
-                if (times.length === 0) return "—";
-                const d = new Date(Math.max(...times));
-                return d.toLocaleString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                  hour: "numeric",
-                  minute: "2-digit",
-                });
-              })()}
+              {syncState==="synced" ? lastSavedAt ? "Saved · "+timeAgo(lastSavedAt) : "Synced" :
+                syncState==="saving" ? "Saving…" : "Saving paused"}
+              {auth.feedOwner ? " / "+feedStatus : ""}
             </div>
             <h1
               style={{
@@ -3879,7 +3623,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 fontStyle: "italic",
               }}
             >
-              {activeView === "transactions"
+              {activeView==="planning" ? "Planning" : activeView === "transactions"
                 ? "Transactions"
                 : activeView === "performance"
                 ? "Performance"
@@ -3892,7 +3636,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 : "Holdings"}
             </h1>
             {/* View switcher */}
-            <div
+            <div className="desktop-tabs"
               style={{
                 display: "flex",
                 gap: 18,
@@ -3913,6 +3657,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 { id: "events", label: "Events" },
                 { id: "transactions", label: "Transactions" },
                 { id: "aporte", label: "Contributions" },
+                { id: "planning", label: "Planning" },
               ].map((tab) => {
                 const active = activeView === tab.id;
                 return (
@@ -3943,9 +3688,18 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               })}
             </div>
           </header>
-
+          <MobileNav view={activeView} navigate={setActiveView} />
+          <SaveWarning saver={saver} />
+          {transactionPhase==="unavailable" && <div className="panel" role="alert">Could not refresh the ledger. Saving is paused.
+            <button onClick={refreshAll}>Retry</button></div>}
+          {activeView==="planning" && <Suspense fallback={<div role="status">Loading Planning…</div>}>
+            <PlanningView auth={auth} holdings={holdings} transactions={transactionPhase==="ready" ? transactions : null}
+              bondIncome={transactionPhase==="ready" ? income : null} totalValue={coverage.complete && syncState==="synced" ? totalValue : null}
+              valuesHidden={valuesHidden} usdBrlRate={usdBrlRate} onAuthFail={onAuthFail} onDirtyChange={dirty=>{planDirty.current=dirty;}}
+              onReviewTransactions={()=>setActiveView("transactions")} />
+          </Suspense>}
           {activeView === "transactions" && (
-            <TransactionsView
+            <Suspense fallback={<div role="status">Loading Transactions…</div>}><TransactionsView key={splitRevision}
               auth={auth}
               onAuthFail={onAuthFail}
               valuesHidden={valuesHidden}
@@ -3965,7 +3719,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               onDismissSplit={dismissSplit}
               holdings={holdings}
               onApproveFidelityBalance={applyFidelityBalanceUpdate}
-            />
+            /></Suspense>
           )}
 
           {activeView === "performance" && (
@@ -3984,7 +3738,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 </div>
               }
             >
-              <PerformanceView auth={auth} onAuthFail={onAuthFail} valuesHidden={valuesHidden} holdings={holdings} />
+              <PerformanceView key={txSavedAt} auth={auth} onAuthFail={onAuthFail} valuesHidden={valuesHidden} holdings={holdings} />
             </Suspense>
           )}
 
@@ -4004,7 +3758,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 </div>
               }
             >
-              <DividendsView auth={auth} onAuthFail={onAuthFail} valuesHidden={valuesHidden} />
+              <DividendsView key={txSavedAt} auth={auth} onAuthFail={onAuthFail} valuesHidden={valuesHidden} />
             </Suspense>
           )}
 
@@ -4024,7 +3778,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 </div>
               }
             >
-              <EventsView auth={auth} onAuthFail={onAuthFail} valuesHidden={valuesHidden} />
+              <EventsView key={txSavedAt} auth={auth} onAuthFail={onAuthFail} valuesHidden={valuesHidden} />
             </Suspense>
           )}
 
@@ -4097,6 +3851,16 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             >
               {displayTotal == null ? "—" : maskMoney(displayTotal, valuesHidden)}
             </div>
+            <ValuationStatus coverage={displayCoverage} allComplete={coverage.complete} snapshotError={snapshotError}
+              transactions={transactions} holdings={displayHoldings} timeAgo={timeAgo} />
+            <div className="quick-links">
+              <button onClick={()=>setActiveView("aporte")}>This period <ChevronRight size={14}/></button>
+              {displayHoldings.some(h=>h.target>0) && <button onClick={()=>{
+                setShowRebalance(true);
+                requestAnimationFrame(()=>document.getElementById("rebalance")?.scrollIntoView({block:"start"}));
+              }}>Rebalance <ChevronRight size={14}/></button>}
+              {alertBadgeCount>0 && <button onClick={()=>setAlertPanelOpen(true)}>Alerts ({alertBadgeCount})</button>}
+            </div>
             <div
               style={{
                 marginTop: 10,
@@ -4107,7 +3871,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 fontFamily: FONT_MONO,
               }}
             >
-              <span>{displayHoldings.length} {displayHoldings.length === 1 ? "position" : "positions"}</span>
+
               {displayTarget > 0 && (
                 <span>
                   Target alloc: <span style={{ color: T.text }}>{fmtPct(displayTarget)}</span>
@@ -4123,7 +3887,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
 
           {/* Allocation chart (single column) */}
           {(() => {
-            const showAlloc = allocationView === "ex-dell" || chartData.targetSlices.length > 0 || chartData.actualSlices.length > 0;
+            const showAlloc = displayTotal!=null && (allocationView === "ex-dell" || chartData.targetSlices.length > 0 || chartData.actualSlices.length > 0);
             const compactControls = windowWidth < 520;
             return (
               <div style={{ display: "block" }}>
@@ -4204,7 +3968,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                               borderLeft: `1px solid ${T.borderSoft}`,
                             }}
                           >
-                            <span style={{ color: T.textFaint, fontSize: 9, letterSpacing: "0.1em" }}>
+                            <span style={{ color: T.textFaint, fontSize: 11, letterSpacing: "0.1em" }}>
                               S&P
                             </span>
                             <span
@@ -4257,13 +4021,11 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     </div>
                     {allocationView === "ex-dell" && !exDell.complete && <div role="status" style={{ color: T.textDim, fontSize: 12, marginBottom: 6 }}>Actual allocation is unavailable while a value or exchange rate is missing.</div>}
                     {(() => {
-                      // Responsive donut size: clamp [140, 220] based on available section width.
-                      // Below 640px (mobile) the clamp floor of 140 ensures no regression.
                       const w = Math.min(windowWidth, 1200);
                       const containerW = w - 32; // outer padding 16px each side
                       const allocSectionW = containerW - 32;
                       const colW = (allocSectionW - 12) / 2; // gap between the two donuts
-                      const donutSize = Math.round(Math.min(Math.max(colW * 0.75, 140), 220));
+                      const donutSize = Math.round(Math.min(colW - 4, Math.max(colW * 0.75, 140), 220));
                       return (
                         <div
                           style={{
@@ -4562,7 +4324,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                               deltaColor={deltaColorMap.get(h.id) ?? T.textDim}
                               onUpdate={(patch) => updateManualHolding(h.id, patch)}
                               onRemove={() => removeHolding(h.id)}
-                              onRefresh={h.id === BANK_BONDS_ID ? refreshBankBondsFromSimplefin : undefined}
+                              onRefresh={h.id === BANK_BONDS_ID && auth.feedOwner ? refreshBankBondsFromSimplefin : undefined}
                               busy={h.id === BANK_BONDS_ID ? !!busyIds[BANK_BONDS_ID] : false}
                             />
                           ) : (
@@ -4624,7 +4386,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                         onUpdate={(patch) => updateManualHolding(h.id, patch)}
                         onRemove={() => removeHolding(h.id)}
                         locked={h.id === CASH_ID}
-                        valueLocked={h.id === CASH_ID && isAdmin}
+                        valueLocked={h.id === CASH_ID && auth.feedOwner}
                       />
                     </div>
                   ))}
@@ -4651,7 +4413,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
 
           {/* Rebalance Suggestion */}
           {displayHoldings.some((h) => h.target > 0) && (
-            <section style={{ marginTop: 18 }}>
+            <section id="rebalance" style={{ marginTop: 18 }}>
               <button
                 onClick={() => setShowRebalance(!showRebalance)}
                 style={{
@@ -4736,7 +4498,8 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                         placeholder="0.00" value={standardBudget} onChange={e => setStandardBudget(e.target.value)} inputMode="decimal" />
                     </div>
                   )}
-
+                  {isDynamic && dynamicResult && <PurchasePreview result={dynamicResult} budget={budgetCents}
+                    invested={investedExDell} rate={rebalanceFx} hidden={valuesHidden}/>}
                   {orders.length > 0 ? (
                     <div style={{
                       display: "flex", flexDirection: "column", gap: 1, background: T.borderSoft,
@@ -4751,7 +4514,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     }}>
                       {isDynamic
                         ? dynamicError || "No eligible purchase fits the budget and $2,000 order limit."
-                        : displayTotal == null ? "Ex-DELL allocation is unavailable while a value or exchange rate is missing."
+                        : displayTotal == null ? "Allocation is unavailable while a value or exchange rate is missing."
                           : "Nothing to buy — you're at or above target on every holding."}
                     </div>
                   )}
@@ -4783,6 +4546,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             }}
           >
             <button
+              disabled={valuesHidden || syncState!=="synced"}
               onClick={() => { setShowCSVImport(true); setCsvImportStep("upload"); setCsvImportRows([]); }}
               style={{
                 background: "transparent",
@@ -4889,7 +4653,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                           ? "Value in BRL (e.g. Nubank balance)"
                           : "Current value (e.g. 5000)"
                       }
-                      value={manualValueInput}
+                      type={valuesHidden?"password":"text"} value={manualValueInput}
                       onChange={(e) => setManualValueInput(e.target.value)}
                       inputMode="decimal"
                     />
@@ -4934,13 +4698,13 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                   >
                     <Input
                       placeholder="Quantity"
-                      value={manualQty}
+                      type={valuesHidden?"password":"text"} value={manualQty}
                       onChange={(e) => setManualQty(e.target.value)}
                       inputMode="decimal"
                     />
                     <Input
                       placeholder="Price"
-                      value={manualPriceInput}
+                      type={valuesHidden?"password":"text"} value={manualPriceInput}
                       onChange={(e) => setManualPriceInput(e.target.value)}
                       inputMode="decimal"
                     />
@@ -5010,7 +4774,12 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             )}
           </section>
 
-          {/* Backup / restore */}
+          <Suspense fallback={null}><Backup auth={auth} valuesHidden={valuesHidden} disabled={syncState!=="synced"} /></Suspense>
+          <p className="helper">Holdings JSON is unencrypted. It excludes transactions, income, plans and history.</p>
+          {!valuesHidden && legacy && <div className="panel">An older copy on this device matches your position IDs.
+            <button onClick={()=>{ if(confirm("Download the old unencrypted holdings file for review?")) exportData(legacy); }}>Download legacy holdings</button>
+            <button onClick={()=>{ if(confirm("Erase the old local copy from this device?")) {localStorage.removeItem("holdings");setLegacy(null);} }}>Remove local copy</button>
+          </div>}
           <div
             style={{
               marginTop: 18,
@@ -5031,8 +4800,8 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               }}
             />
             <button
-              onClick={exportData}
-              disabled={holdings.length === 0}
+              onClick={()=>exportData()}
+              disabled={valuesHidden || holdings.length === 0}
               style={{
                 flex: 1,
                 background: "transparent",
@@ -5052,9 +4821,10 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               }}
             >
               <Download size={12} />
-              Export backup
+              Export holdings
             </button>
             <button
+              disabled={valuesHidden || syncState!=="synced"}
               onClick={() => importJsonRef.current?.click()}
               style={{
                 flex: 1,
@@ -5075,7 +4845,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               }}
             >
               <Upload size={12} />
-              Restore backup
+              Restore holdings
             </button>
           </div>
 
@@ -5205,14 +4975,14 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                             ? "Admin"
                             : u.role === "env"
                             ? "Env"
-                            : "Invited";
+                            : u.role==="revoked" ? "Revoked" : "Invited";
                         const roleColor =
                           u.role === "admin"
                             ? T.gold
                             : u.role === "env"
                             ? T.textDim
                             : T.green;
-                        const removable = u.role === "invited";
+                        const removable = u.role === "invited" || u.role==="revoked";
                         return (
                           <div
                             key={u.email}
@@ -5264,8 +5034,8 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                             </div>
                             {removable ? (
                               <button
-                                onClick={() => handleRemoveUser(u.email)}
-                                title={`Remove ${u.email}`}
+                                onClick={() => handleRemoveUser(u.email,u.role==="revoked")}
+                                title={u.role==="revoked" ? "Delete financial data" : "Revoke access"}
                                 style={{
                                   background: "transparent",
                                   border: "none",
@@ -5276,7 +5046,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                                   alignItems: "center",
                                 }}
                               >
-                                <Trash2 size={12} />
+                                {u.role==="revoked" ? "Erase data" : "Revoke"}
                               </button>
                             ) : (
                               <span style={{ width: 20 }} />
@@ -5468,22 +5238,22 @@ function HoldingRow({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 4 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, overflow: "hidden" }}>
           <span style={{ fontSize: 11, color: T.textDim, fontFamily: FONT_MONO, flexShrink: 0 }}>
-            <span style={{ fontSize: 9, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>Qty </span>
-            {fmtNum(holding.qty)}
+            <span style={{ fontSize: 11, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>Qty </span>
+            {valuesHidden ? "•••" : fmtNum(holding.qty)}
           </span>
           <span style={{ fontSize: 11, color: T.textDim, fontFamily: FONT_MONO, flexShrink: 0 }}>
-            <span style={{ fontSize: 9, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>Price </span>
+            <span style={{ fontSize: 11, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>Price </span>
             {holding.price != null ? maskMoney(holding.price, valuesHidden) : "—"}
           </span>
           {drift != null && (
             <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: deltaColor, flexShrink: 0 }}>
-              <span style={{ fontSize: 9, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>DELTA </span>
+              <span style={{ fontSize: 11, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>DELTA </span>
               {drift > 0 ? "+" : ""}{drift.toFixed(2)}%
             </span>
           )}
           {holding.error && (
             <span style={{ fontSize: 10, color: T.red, fontFamily: FONT_MONO, display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
-              <AlertCircle size={9} />{holding.error}
+              <AlertCircle size={9} />{valuesHidden ? "Quote unavailable" : holding.error}
             </span>
           )}
         </div>
@@ -5532,16 +5302,16 @@ function HoldingRow({
           {targetPct > 0 ? (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Actual</span>
+                <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Actual</span>
                 <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.gold }}>{fmtPct(actualPct)}</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Target</span>
+                <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Target</span>
                 <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.text }}>{fmtPct(targetPct)}</span>
               </div>
               {driftUSD != null && (
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                  <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>DELTA</span>
+                  <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>DELTA</span>
                   <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: deltaColor }}>
                     {driftUSD > 0 ? "+" : ""}{maskMoney(driftUSD, valuesHidden)} ({drift > 0 ? "+" : ""}{drift.toFixed(2)}%)
                   </span>
@@ -5550,27 +5320,27 @@ function HoldingRow({
             </>
           ) : (
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-              <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Allocated</span>
+              <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Allocated</span>
               <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.gold }}>{fmtPct(actualPct)}</span>
             </div>
           )}
           <div style={{ borderTop: `1px solid ${T.border}`, marginTop: 6, paddingTop: 6 }}>
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-              <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Position</span>
+              <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Position</span>
               <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.textDim }}>
-                {fmtNum(holding.qty)} × {holding.price != null ? maskMoney(holding.price, valuesHidden) : "—"}
+                {valuesHidden ? "•••" : fmtNum(holding.qty)} × {holding.price != null ? maskMoney(holding.price, valuesHidden) : "—"}
               </span>
             </div>
             {holding.originalCurrency === "BRL" && holding.fxRate != null && (
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>BRL/USD</span>
+                <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>BRL/USD</span>
                 <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.textDim }}>{holding.fxRate.toFixed(2)}</span>
               </div>
             )}
           </div>
           <div style={{ borderTop: `1px solid ${T.border}`, marginTop: 6, paddingTop: 6 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-              <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Class</span>
+              <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Class</span>
               <span style={{ display: "flex", alignItems: "center", gap: 5 }}>
                 {holding.assetClassMixed && (
                   <span
@@ -5581,12 +5351,12 @@ function HoldingRow({
                   </span>
                 )}
                 {hasTransactions ? (
-                  <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", color: T.gold, padding: "1px 6px" }}>{holding.assetClass || "Uncategorized"}</span>
+                  <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", color: T.gold, padding: "1px 6px" }}>{holding.assetClass || "Uncategorized"}</span>
                 ) : (
                   <button
                     type="button"
                     onClick={() => { onEditClass(); setDriftOpen(false); }}
-                    style={{ background: "rgba(201,169,97,0.08)", border: `1px solid ${T.goldDim}55`, color: T.gold, padding: "1px 6px", fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", borderRadius: 1, display: "flex", alignItems: "center", gap: 3 }}
+                    style={{ background: "rgba(201,169,97,0.08)", border: `1px solid ${T.goldDim}55`, color: T.gold, padding: "1px 6px", fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", borderRadius: 1, display: "flex", alignItems: "center", gap: 3 }}
                   >
                     {holding.assetClass || "Uncategorized"}
                     <Pencil size={7} />
@@ -5642,7 +5412,7 @@ function HoldingRow({
               <label
                 style={{
                   display: "block",
-                  fontSize: 9,
+                  fontSize: 11,
                   letterSpacing: "0.18em",
                   textTransform: "uppercase",
                   color: T.textFaint,
@@ -5730,7 +5500,7 @@ function RebalanceRow({ item, valuesHidden, warning, lots }) {
       <TaxStatusTag warning={warning} lots={lots} valuesHidden={valuesHidden} />
     </div>
     <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 8, marginLeft: "auto", color: T.green, fontFamily: FONT_MONO, fontSize: 11, whiteSpace: "nowrap" }}>
-      <span style={{ fontWeight: 600, background: T.greenBg, padding: "3px 6px", borderRadius: 1 }}>BUY{deltaShares == null ? "" : ` ${deltaShares}`}</span>
+      <span style={{ fontWeight: 600, background: T.greenBg, padding: "3px 6px", borderRadius: 1 }}>BUY{valuesHidden || deltaShares == null ? "" : ` ${deltaShares}`}</span>
       <span style={{ fontWeight: 500 }}>{maskMoney(deltaDollars, valuesHidden)}</span>
     </div>
     {showName && <div style={{ flexBasis: "100%", color: T.textDim, fontSize: 11 }}>
@@ -5750,25 +5520,11 @@ function RebalanceSummary({ items, valuesHidden }) {
   );
 }
 
-// Reads the Google OAuth client ID from a meta tag injected at build time, or window global.
+// The public client ID must correspond to GOOGLE_CLIENT_ID at the server.
 function getGoogleClientId() {
   if (typeof window === "undefined") return null;
   if (window.__GOOGLE_CLIENT_ID__) return window.__GOOGLE_CLIENT_ID__;
-  const meta = document.querySelector('meta[name="google-client-id"]');
-  return meta?.content || null;
-}
-
-// Decode a JWT payload (no verification — server validates).
-function decodeJwtPayload(token) {
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return null;
-    let payload = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-    while (payload.length % 4) payload += "=";
-    return JSON.parse(atob(payload));
-  } catch (e) {
-    return null;
-  }
+  return import.meta.env.VITE_GOOGLE_CLIENT_ID || null;
 }
 
 function LoginGate({ onGoogleAuth, onPasswordAuth }) {
@@ -5789,16 +5545,7 @@ function LoginGate({ onGoogleAuth, onPasswordAuth }) {
       window.google.accounts.id.initialize({
         client_id: clientId,
         callback: (response) => {
-          const claims = decodeJwtPayload(response.credential);
-          if (!claims) {
-            setError("Could not decode Google response");
-            return;
-          }
-          onGoogleAuth(response.credential, {
-            email: claims.email,
-            name: claims.name,
-            picture: claims.picture,
-          });
+          onGoogleAuth(response.credential).catch(err=>setError(err.message||"Sign-in failed."));
         },
         auto_select: false,
         cancel_on_tap_outside: false,
@@ -5811,7 +5558,7 @@ function LoginGate({ onGoogleAuth, onPasswordAuth }) {
           text: "signin_with",
           shape: "rectangular",
           logo_alignment: "left",
-          width: 320,
+          width: Math.min(320,window.innerWidth-80),
         });
       }
       setGoogleReady(true);
@@ -5846,17 +5593,9 @@ function LoginGate({ onGoogleAuth, onPasswordAuth }) {
     setError("");
     setChecking(true);
     try {
-      const res = await fetch("/api/price?ticker=SPY", {
-        headers: { "x-app-password": pw },
-      });
-      if (res.status === 401) {
-        setError("Wrong password");
-        setChecking(false);
-        return;
-      }
-      onPasswordAuth(pw);
+      await onPasswordAuth(pw);
     } catch (e) {
-      setError("Could not reach server");
+      setError(e.message || "Sign-in failed.");
       setChecking(false);
     }
   }
@@ -6343,11 +6082,11 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
           {isBrl && (
             <span
               title={
-                usdBrlRate
+                valuesHidden ? "BRL" : usdBrlRate
                   ? `R$ ${fmtNum(brlAmount, 2)} ÷ ${usdBrlRate.toFixed(2)} BRL/USD`
                   : "Awaiting USD/BRL rate"
               }
-              style={{ fontSize: 9, fontFamily: FONT_MONO, color: T.textFaint, letterSpacing: "0.06em" }}
+              style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.textFaint, letterSpacing: "0.06em" }}
             >
               {valuesHidden ? "BRL" : `R$${fmtNum(brlAmount, 0)}`}
             </span>
@@ -6356,7 +6095,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
               auto ticker's day change (% only, no parens, no $ amount). */}
           {hasCostRef && bondGainLossPct != null && (
             <span
-              title={`Market value vs cost${costBasis != null ? ` (cost ${fmtMoney(costBasis)})` : ""}`}
+              title={`Market value vs cost${!valuesHidden && costBasis != null ? ` (cost ${fmtMoney(costBasis)})` : ""}`}
               style={{ fontSize: 10, fontFamily: FONT_MONO, color: bondGainLossColor, letterSpacing: "0.04em" }}
             >
               {bondGainLossPct > 0 ? "+" : ""}{bondGainLossPct.toFixed(2)}%
@@ -6374,18 +6113,18 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
           {holding.manualMode === "qty_price" && (
             <>
               <span style={{ fontSize: 11, color: T.textDim, fontFamily: FONT_MONO, flexShrink: 0 }}>
-                <span style={{ fontSize: 9, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>Qty </span>
-                {fmtNum(holding.qty)}
+                <span style={{ fontSize: 11, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>Qty </span>
+                {valuesHidden ? "•••" : fmtNum(holding.qty)}
               </span>
               <span style={{ fontSize: 11, color: T.textDim, fontFamily: FONT_MONO, flexShrink: 0 }}>
-                <span style={{ fontSize: 9, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>Price </span>
+                <span style={{ fontSize: 11, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>Price </span>
                 {maskMoney(holding.manualPrice, valuesHidden)}
               </span>
             </>
           )}
           {drift != null && (
             <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: deltaColor, flexShrink: 0 }}>
-              <span style={{ fontSize: 9, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>DELTA </span>
+              <span style={{ fontSize: 11, color: T.textFaint, letterSpacing: "0.08em", textTransform: "uppercase" }}>DELTA </span>
               {drift > 0 ? "+" : ""}{drift.toFixed(2)}%
             </span>
           )}
@@ -6416,16 +6155,16 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
           {targetPct > 0 ? (
             <>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Actual</span>
+                <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Actual</span>
                 <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.gold }}>{fmtPct(actualPct)}</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Target</span>
+                <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Target</span>
                 <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.text }}>{fmtPct(targetPct)}</span>
               </div>
               {driftUSD != null && (
                 <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-                  <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>DELTA</span>
+                  <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>DELTA</span>
                   <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: deltaColor }}>
                     {driftUSD > 0 ? "+" : ""}{maskMoney(driftUSD, valuesHidden)} ({drift > 0 ? "+" : ""}{drift.toFixed(2)}%)
                   </span>
@@ -6434,7 +6173,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
             </>
           ) : (
             <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 5 }}>
-              <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Allocated</span>
+              <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Allocated</span>
               <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.gold }}>{fmtPct(actualPct)}</span>
             </div>
           )}
@@ -6456,17 +6195,17 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
               </div>
             ) : (
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Class</span>
+                <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Class</span>
                 {!locked && !isBankBonds ? (
                   <button
                     type="button"
                     onClick={() => { setDraftPopupClass(holding.assetClass || ""); setEditingPopupClass(true); }}
-                    style={{ background: "rgba(201,169,97,0.08)", border: `1px solid ${T.goldDim}55`, color: T.gold, padding: "1px 6px", fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", borderRadius: 1, display: "flex", alignItems: "center", gap: 3 }}
+                    style={{ background: "rgba(201,169,97,0.08)", border: `1px solid ${T.goldDim}55`, color: T.gold, padding: "1px 6px", fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", borderRadius: 1, display: "flex", alignItems: "center", gap: 3 }}
                   >
                     {holding.assetClass || "Manual"}<Pencil size={7} />
                   </button>
                 ) : (
-                  <span style={{ fontSize: 9, fontFamily: FONT_MONO, color: T.gold, letterSpacing: "0.08em", textTransform: "uppercase" }}>{holding.assetClass || "Manual"}</span>
+                  <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.gold, letterSpacing: "0.08em", textTransform: "uppercase" }}>{holding.assetClass || "Manual"}</span>
                 )}
               </div>
             )}
@@ -6493,7 +6232,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
           {simplefinSyncedAsOf && (
             <div style={{ borderTop: `1px solid ${T.border}`, marginTop: 6, paddingTop: 6 }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span style={{ fontSize: 9, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Last Synced (SimpleFin)</span>
+                <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Last Synced (SimpleFin)</span>
                 <span style={{ fontSize: 10, fontFamily: FONT_MONO, color: T.textDim }}>{simplefinSyncedAsOf}</span>
               </div>
             </div>
@@ -6525,7 +6264,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
             <div style={{ marginBottom: 8 }}>
               <Input
                 placeholder={allowBrl && draftCurrency === "BRL" ? "Value in BRL (e.g. Nubank)" : "Current value"}
-                value={draftValue}
+                type={valuesHidden?"password":"text"} value={draftValue}
                 onChange={(e) => setDraftValue(e.target.value)}
                 inputMode="decimal"
               />
@@ -6561,8 +6300,8 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
             </div>
           ) : (
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 8 }}>
-              <Input placeholder="Quantity" value={draftQty} onChange={(e) => setDraftQty(e.target.value)} inputMode="decimal" />
-              <Input placeholder="Price" value={draftPrice} onChange={(e) => setDraftPrice(e.target.value)} inputMode="decimal" />
+              <Input placeholder="Quantity" type={valuesHidden?"password":"text"} value={draftQty} onChange={(e) => setDraftQty(e.target.value)} inputMode="decimal" />
+              <Input placeholder="Price" type={valuesHidden?"password":"text"} value={draftPrice} onChange={(e) => setDraftPrice(e.target.value)} inputMode="decimal" />
             </div>
           )}
           <div style={{ display: "grid", gridTemplateColumns: (locked || isBankBonds) ? "1fr" : "1fr 1fr", gap: 8, marginBottom: 8 }}>
@@ -6632,7 +6371,7 @@ function ToggleButton({ active, onClick, label, shortLabel, compact, disabled })
         padding: compact ? "6px" : "5px 10px",
         minHeight: compact ? 32 : undefined,
         whiteSpace: "nowrap",
-        fontSize: 9,
+        fontSize: 11,
         fontFamily: FONT_MONO,
         letterSpacing: compact ? "0.06em" : "0.12em",
         textTransform: "uppercase",
@@ -6830,7 +6569,7 @@ function DonutChart({ slices, centerLabel, centerValue, valuesHidden, size = 140
             <div
               style={{
                 fontFamily: FONT_MONO,
-                fontSize: 9,
+                fontSize: 11,
                 color: hoveredSlice.color,
                 letterSpacing: "0.08em",
                 textTransform: "uppercase",
@@ -6912,7 +6651,7 @@ function ChartLegend({ colorMap, targetSlices, actualSlices, dayChangeMap, legen
           paddingBottom: 6,
           marginBottom: 4,
           borderBottom: `1px solid ${T.borderSoft}`,
-          fontSize: 9,
+          fontSize: 11,
           color: T.textFaint,
           letterSpacing: "0.12em",
           textTransform: "uppercase",
@@ -7053,14 +6792,10 @@ function SyncIndicator({ state, lastSavedAt }) {
     title = lastSavedAt
       ? `Synced · last saved ${new Date(lastSavedAt).toLocaleTimeString()}`
       : "Synced";
-  } else if (state === "offline") {
-    icon = <CloudOff size={11} />;
-    color = T.red;
-    title = "Offline — changes saved locally only";
-  } else if (state === "local-only") {
-    icon = <CloudOff size={11} />;
-    color = T.textFaint;
-    title = "Cloud sync not configured — local only";
+  } else if (state==="offline" || state==="conflict") {
+    icon=<CloudOff size={11}/>;
+    color=T.red;
+    title="Unsaved changes — review before leaving.";
   } else {
     icon = <Cloud size={11} />;
     title = "";

@@ -1922,7 +1922,7 @@ console.log('\n— "already recorded" coverage rule (sep/2026, closes the August
 // delta would be split across both. The coverage rule instead drops the
 // 08-21 row outright (already covered by the approved 08-22 estimate) and
 // leaves only the 09-22 row to resolve, with the FULL delta.
-await test('August VT case: the covered 08-21 row is dropped, only 09-22 is staged with the full delta', () => {
+await test('August VT case: the ambiguous 08-21 row goes to review, only 09-22 is staged with the full delta', () => {
   const live = [
     {
       ticker: 'VT',
@@ -1964,11 +1964,12 @@ await test('August VT case: the covered 08-21 row is dropped, only 09-22 is stag
   assert.equal(vt[0].simplefinId, 'TX-vt-0922');
   assert.equal(vt[0].qty, 3);
   assert.equal(vt[0].price, 965.3 / 3);
-  assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-vt-0821').length, 0);
-  assert.equal(out.unmapped.length, 0);
+  assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-vt-0821').length, 1);
+  assert.equal(out.unmapped.length, 1);
+  assert.match(out.unmapped[0].reason, /manual trade with a different amount/);
 });
 
-await test('same case with a CSV/manual live row (no simplefinId) dated 08-21 -> 08-21 is skipped the same way', () => {
+await test('same case with a CSV/manual live row (no simplefinId) dated 08-21 -> 08-21 is held for review', () => {
   const live = [
     { ticker: 'VT', side: 'buy', qty: 100, price: 300, date: '2026-08-21' }, // no simplefinId: CSV/manual
   ];
@@ -2002,7 +2003,8 @@ await test('same case with a CSV/manual live row (no simplefinId) dated 08-21 ->
   assert.equal(vt.length, 1);
   assert.equal(vt[0].simplefinId, 'TX-vt-0922');
   assert.equal(vt[0].qty, 3);
-  assert.equal(out.unmapped.length, 0);
+  assert.equal(out.unmapped.length, 1);
+  assert.match(out.unmapped[0].reason, /manual trade with a different amount/);
 });
 
 await test('two UNCOVERED same-ticker rows (no covering live record) both go to unmapped -- no split, no guess', () => {
@@ -2143,7 +2145,7 @@ await test('same case but WITH a matching holdings snapshot: the buy resolves vi
   assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-voo-buy-0701').length, 0);
 });
 
-await test('buy-covers-buy still works with the side check in place (existing behavior unaffected)', () => {
+await test('later legacy buy prevents speculative allocation and prompts review', () => {
   const live = [{ ticker: 'VT', side: 'buy', qty: 100, price: 300, date: '2026-08-22', simplefinId: 'sfstock-delta:acct1:VT:100' }];
   const payload = {
     accounts: [
@@ -2166,10 +2168,11 @@ await test('buy-covers-buy still works with the side check in place (existing be
     liveTransactions: live,
   });
   assert.equal(out.transactions.filter((t) => t.ticker === 'VT').length, 0);
-  assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-vt-0821').length, 0);
+  assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-vt-0821').length, 1);
+  assert.match(out.unmapped[0].reason, /manual trade with a different amount/);
 });
 
-await test('sell covered by a later same-side legacy sell', () => {
+await test('legacy sell with different economics prompts review', () => {
   const live = [
     { ticker: 'DELL', side: 'sell', qty: 95, price: 130, date: '2026-08-15' }, // no simplefinId: CSV/manual, already covers the later SimpleFin sell row
   ];
@@ -2196,7 +2199,8 @@ await test('sell covered by a later same-side legacy sell', () => {
   // Covered: the live sell (08-15) is dated on/after the row (08-10), same
   // ticker, same side, no simplefinId -> silently skipped.
   assert.equal(out.transactions.filter((t) => t.ticker === 'DELL').length, 0);
-  assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-dell-sell-0810').length, 0);
+  assert.equal(out.unmapped.filter((u) => u.simplefinId === 'TX-dell-sell-0810').length, 1);
+  assert.match(out.unmapped[0].reason, /manual trade with a different amount/);
 });
 
 await test('Case B full liquidation is unaffected by the side check: an uncovered SELL with no matching holding still liquidates the full known position', () => {
@@ -2419,8 +2423,8 @@ await test('live-by-simplefinId dedupe still applies to fresh rows', () => {
   assert.equal(added, 0);
 });
 
-await test('live-by-dupKey dedupe still applies to fresh rows with no simplefinId match', () => {
-  const liveTx = [{ ticker: 'MSFT', side: 'buy', qty: 1, date: '2026-08-05' }];
+await test('live-by-dupKey dedupe applies to equal prices and no stable IDs', () => {
+  const liveTx = [{ ticker: 'MSFT', side: 'buy', qty: 1, price: 300, date: '2026-08-05' }];
   const fresh = [{ id: 'f1', source: 'simplefin', date: '2026-08-05', side: 'buy', ticker: 'MSFT', qty: 1, price: 300 }];
   assert.equal(tradeDupKey(fresh[0]), tradeDupKey(liveTx[0]));
   const { transactions, added } = mergeStagedTrades([], fresh, { liveTx, seenTradeSourceIds: new Set() });

@@ -1,5 +1,4 @@
 // Lightweight index quote endpoint — used for S&P 500 ticker (SPY) reference card.
-// Auth: Google ID token OR APP_PASSWORD (via shared lib/auth.js)
 
 import { authenticate } from "../lib/auth.js";
 
@@ -64,6 +63,6 @@ export default async function handler(req, res) {
       dayChangePct,
     });
   } catch (e) {
-    return res.status(502).json({ error: e.message || "Fetch failed" });
+    return res.status(502).json({ error: "Market data unavailable" });
   }
 }

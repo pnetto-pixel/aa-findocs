@@ -1,3 +1,4 @@
+import { apiFetch } from "./lib/apiClient.js";
 // src/Events.jsx
 // Tab: Events — calendar of ex-dividends, payouts, earnings, and splits
 // for US tickers in the portfolio. Items 20, 21, 22.
@@ -18,7 +19,7 @@ const T = {
   borderSoft: "#1a1e25",
   text: "#ece8e0",
   textDim: "#8a8f99",
-  textFaint: "#5a5f69",
+  textFaint: "#8a8f99",
   gold: "#c9a961",
   green: "#7dd3a4",
   red: "#e88c8c",
@@ -52,13 +53,6 @@ const TYPE_BY_FILTER = {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-function authHeaders(auth) {
-  const h = {};
-  if (auth?.googleToken) h["x-google-token"] = auth.googleToken;
-  if (auth?.password) h["x-app-password"] = auth.password;
-  return h;
-}
 
 function isBrazilianTicker(t) {
   return /^[A-Z]{4}\d{1,2}$/i.test(t);
@@ -475,7 +469,7 @@ export default function EventsView({ auth, onAuthFail, valuesHidden }) {
       setState("loading");
       try {
         // Load transactions
-        const txRes = await fetch("/api/transactions", { headers: authHeaders(auth) });
+        const txRes = await apiFetch("/api/transactions");
         if (txRes.status === 401) {
           if (onAuthFail) onAuthFail();
           return;
@@ -500,9 +494,9 @@ export default function EventsView({ auth, onAuthFail, valuesHidden }) {
         }
 
         // Fetch events from API
-        const evRes = await fetch("/api/events", {
+        const evRes = await apiFetch("/api/events", {
           method: "POST",
-          headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ tickers }),
         });
         if (evRes.status === 401) {

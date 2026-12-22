@@ -1,3 +1,10 @@
+import InfoDialog from "./InfoDialog.jsx";
+import { mergeLedger } from "./lib/mergeLedger.js";
+import { transactionSummary, tradeCurrency } from "./lib/transactionSummary.js";
+import { useDialog } from "./useDialog.js";
+import { providerKey, possibleMatch, incomeKey, unrecorded } from "../lib/import-identity.js";
+import { apiFetch } from "./lib/apiClient.js";
+import { fetchTransactionsFromServer, saveTransactionsToServer, applySplitToTransactions } from "./lib/transactionsApi.js";
 import InfoHelp from "./InfoHelp.jsx";
 // src/Transactions.jsx
 // Chunk 1B: add form, chronological list, inline edit, direct delete, filters.
@@ -36,34 +43,11 @@ const T = {
   borderSoft: "#1a1e25",
   text: "#ece8e0",
   textDim: "#8a8f99",
-  textFaint: "#5a5f69",
+  textFaint: "#8a8f99",
   gold: "#c9a961",
   green: "#7dd3a4",
   red: "#e88c8c",
 };
-
-function authHeaders(auth) {
-  const h = {};
-  if (auth?.googleToken) h["x-google-token"] = auth.googleToken;
-  if (auth?.password) h["x-app-password"] = auth.password;
-  return h;
-}
-
-// Admin gate for the SimpleFin sync controls (docs/plans/simplefin-fidelity-feed.md).
-// Duplicated from App.jsx's isUserAdmin/getAdminEmails (project convention: small
-// helpers are duplicated per file rather than shared).
-function getAdminEmails() {
-  if (typeof window === "undefined") return [];
-  const meta = document.querySelector('meta[name="admin-emails"]');
-  const raw = meta?.content || "";
-  if (!raw || raw.includes("%")) return [];
-  return raw.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-}
-
-function isUserAdmin(auth) {
-  if (!auth || auth.kind !== "google" || !auth.email) return false;
-  return getAdminEmails().includes(auth.email.toLowerCase());
-}
 
 // Verify a ticker resolves against a price source (api/price).
 // Returns "ok" (price found), "error" (source resolved but no such ticker),
@@ -71,9 +55,7 @@ function isUserAdmin(auth) {
 async function verifyTickerResolvable(ticker, auth) {
   try {
     const params = new URLSearchParams({ ticker, quoteOnly: "1" });
-    const res = await fetch(`/api/price?${params.toString()}`, {
-      headers: authHeaders(auth),
-    });
+    const res = await apiFetch(`/api/price?${params.toString()}`);
     if (res.status === 401) {
       const err = new Error("Unauthorized");
       err.code = 401;
@@ -108,110 +90,10 @@ function shouldVerifyTicker(tx) {
   return true;
 }
 
-// Last savedAt read from / written to the server for the transactions blob.
-// Sent as expectedSavedAt on PUT so the server rejects the write (409) when
-// another device saved in between, instead of silently overwriting it.
-// Exported setter so App.jsx (which does its own GET for qty sync) can keep
-// the marker fresh too.
-let transactionsServerSavedAt = null;
-export function noteTransactionsSavedAt(savedAt) {
-  transactionsServerSavedAt = savedAt || null;
-}
-
-async function fetchTransactionsFromServer(auth) {
-  const res = await fetch("/api/transactions", {
-    headers: authHeaders(auth),
-  });
-  if (res.status === 401) {
-    const err = new Error("Unauthorized");
-    err.code = 401;
-    throw err;
-  }
-  if (res.status === 503) {
-    const err = new Error("Storage not configured");
-    err.code = 503;
-    throw err;
-  }
-  if (!res.ok) {
-    let msg = `Storage ${res.status}`;
-    try {
-      const j = await res.json();
-      if (j.error) msg = j.error;
-    } catch {}
-    throw new Error(msg);
-  }
-  const data = await res.json();
-  noteTransactionsSavedAt(data.savedAt);
-  return data;
-}
-
-export async function saveTransactionsToServer(auth, transactions, bondIncome, splitEvents) {
-  // bondIncome / splitEvents are optional; when omitted the server preserves
-  // the existing value (read-modify-write), so non-import saves never wipe them.
-  const body = { transactions, expectedSavedAt: transactionsServerSavedAt };
-  if (Array.isArray(bondIncome)) body.bondIncome = bondIncome;
-  if (Array.isArray(splitEvents)) body.splitEvents = splitEvents;
-  const res = await fetch("/api/transactions", {
-    method: "PUT",
-    headers: {
-      ...authHeaders(auth),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  if (res.status === 409) {
-    // Another device saved after we last read — keep the stale marker so
-    // further saves also fail; reloading the app is the way to resync.
-    const err = new Error(
-      "Transactions changed on another device. Reload the app to sync."
-    );
-    err.code = 409;
-    throw err;
-  }
-  if (!res.ok) {
-    let msg = `Save ${res.status}`;
-    try {
-      const j = await res.json();
-      if (j.error) msg = j.error;
-    } catch {}
-    throw new Error(msg);
-  }
-  const data = await res.json();
-  noteTransactionsSavedAt(data.savedAt);
-  return data;
-}
-
-// Fidelity automation staging (item 38, extended for the SimpleFin feed —
-// docs/plans/simplefin-fidelity-feed.md Fase 1): read/clear/patch the
-// `:fidelity-pending` blob. Uses normal user auth. Fail-silent: a user who
-// never enabled the automation just gets an empty result.
-async function fetchPendingFidelity(auth) {
-  const empty = {
-    transactions: [],
-    bondIncome: [],
-    balanceCandidates: [],
-    unmapped: [],
-    bondHoldings: [],
-    bondBindings: {},
-  };
-  try {
-    const res = await fetch("/api/fidelity-pending", { headers: authHeaders(auth) });
-    if (!res.ok) return empty;
-    const d = await res.json();
-    return {
-      transactions: Array.isArray(d.transactions) ? d.transactions : [],
-      bondIncome: Array.isArray(d.bondIncome) ? d.bondIncome : [],
-      balanceCandidates: Array.isArray(d.balanceCandidates) ? d.balanceCandidates : [],
-      unmapped: Array.isArray(d.unmapped) ? d.unmapped : [],
-      bondHoldings: Array.isArray(d.bondHoldings) ? d.bondHoldings : [],
-      bondBindings: d.bondBindings && typeof d.bondBindings === "object" ? d.bondBindings : {},
-      updatedAt: d.updatedAt || null,
-      lastSync: d.lastSync || null,
-      lastError: d.lastError || null,
-    };
-  } catch {
-    return empty;
-  }
+async function fetchPendingFidelity() {
+  const res = await apiFetch("/api/fidelity-pending");
+  if (!res.ok) throw new Error("Could not load the Fidelity queue.");
+  return res.json();
 }
 
 // Same fallback key convention as api/fidelity-pending.js's bondHoldingKey —
@@ -251,36 +133,9 @@ function pruneUnchangedBalanceCandidates(candidates, holdings) {
   });
 }
 
-async function clearPendingFidelity(auth) {
-  try {
-    await fetch("/api/fidelity-pending", { method: "DELETE", headers: authHeaders(auth) });
-  } catch {}
-}
-
-// Partial update of the staging blob — only the arrays passed are replaced;
-// sync metadata (lastSync/lastError) is preserved server-side. Used after an
-// approve/dismiss action to remove just the affected rows from staging
-// without wiping everything else still pending.
-// Returns true only when the server confirmed the write (HTTP 2xx). Callers
-// that don't care (fire-and-forget removals) can ignore the return; callers
-// that must not lie to the user (bond-match confirm) check it. Never throws —
-// a network error resolves to false, keeping the un-awaited callers safe.
-async function patchPendingFidelity(auth, patch) {
-  try {
-    const res = await fetch("/api/fidelity-pending", {
-      method: "PUT",
-      headers: { ...authHeaders(auth), "Content-Type": "application/json" },
-      body: JSON.stringify(patch),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 async function fetchFidelitySyncStatus(auth) {
   try {
-    const res = await fetch("/api/fidelity-pending?resource=status", { headers: authHeaders(auth) });
+    const res = await apiFetch("/api/fidelity-pending?resource=status");
     if (!res.ok) return null;
     return await res.json();
   } catch {
@@ -384,9 +239,7 @@ function shouldSkipValidation(ticker, assetClass) {
 
 async function validateTickerViaAPI(ticker, auth) {
   try {
-    const res = await fetch(`/api/price?ticker=${encodeURIComponent(ticker)}`, {
-      headers: authHeaders(auth),
-    });
+    const res = await apiFetch(`/api/price?ticker=${encodeURIComponent(ticker)}`);
     if (!res.ok) return { valid: false };
     return { valid: true };
   } catch {
@@ -419,6 +272,7 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
   const [bondGenMeta, setBondGenMeta] = useState(null); // { couponRate, maturityDate, shortName } once generated
 
   const currency = currencyForAssetClass(assetClass) || "USD";
+  const [executionFx,setExecutionFx]=useState(String(initial?.effectiveFxRate ?? initial?.fxRate ?? ""));
 
   const tickerSuggestions = useMemo(() => {
     const q = ticker.trim().toUpperCase();
@@ -479,8 +333,10 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
     if (fee && (!isFinite(feeN) || feeN < 0)) return setError("Fee invalid");
     if (!date) return setError("Date required");
 
+    const rate=currency==="BRL" && executionFx.trim() ? Number(executionFx.replace(",",".")) : null;
+    if (rate!=null && (!Number.isFinite(rate) || rate<=0)) return setError("Enter a positive BRL per USD rate.");
     const tx = {
-      ...initial,
+      ...initial, effectiveFxRate:rate, fxRate:undefined,
       id: initial?.id || newId(),
       date,
       side,
@@ -798,6 +654,10 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
           </select>
         </div>
         <div>
+          {currency==="BRL" && <div style={{marginBottom:10}}>
+            <Label>Execution FX <InfoHelp title="Execution rate">BRL per USD on the trade date. Leave blank to use the historical reference. Missing references stay pending.</InfoHelp></Label>
+            <Input aria-label="Execution rate in BRL per USD" inputMode="decimal" value={executionFx} onChange={e=>setExecutionFx(e.target.value)}/>
+          </div>}
           <Label>Fee (optional)</Label>
           <Input
             type="number"
@@ -1319,8 +1179,93 @@ function ScrollHintTable({ children, style, leftFadeOffset = 0, fadeBg = T.card 
 
 // --- TransactionTable ------------------------------------------------------
 
+const actionStyle = {
+  minHeight: 38, background: T.card, color: T.text, font: "inherit",
+  border: "1px solid " + T.border, borderRadius: 5, padding: "6px 9px", cursor: "pointer",
+};
+
+function HistorySummary({ rows, hidden }) {
+  const { amounts, quantities } = useMemo(() => transactionSummary(rows), [rows]);
+  return (
+    <div style={{ display: "grid", gap: 8, margin: "12px 0", padding: "0 4px", fontFamily: FONT_MONO, fontSize: 11 }}>
+      <div style={{ display: "flex", gap: 8, alignItems: "baseline", flexWrap: "wrap" }}>
+        <span style={{ color: T.textDim, marginRight: "auto" }}>{rows.length} results · Net purchases</span>
+        {amounts.map(([currency, amount]) => (
+          <strong key={currency} style={{ fontSize: 13, color: T.text }}>
+            {currency} {hidden ? "••••" : fmtMoney(amount, currency)}
+          </strong>
+        ))}
+      </div>
+      {quantities.length === 1 && <span>Net quantity · {quantities[0][0]} {hidden ? "••••" : fmtNum(quantities[0][1], 6)}</span>}
+      {quantities.length > 1 && <details style={{ color: T.textDim }}>
+        <summary style={{ cursor: "pointer", padding: "5px 0" }}>Net quantities · {quantities.length} tickers</summary>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap", padding: "6px 0" }}>
+          {quantities.map(([ticker, qty]) => <span key={ticker}>{ticker} {hidden ? "••••" : fmtNum(qty, 6)}</span>)}
+        </div>
+      </details>}
+    </div>
+  );
+}
+
+function CompactTransactions({ rows, selected, toggleSelect, toggleAll, onEdit, onTaxEdit, onDelete, busy, hidden }) {
+  const [expanded, setExpanded] = useState(null);
+  return (
+    <div style={{ font: "12px " + FONT_MONO }}>
+      <label style={{ color: T.textDim, display: "flex", alignItems: "center", gap: 8, minHeight: 38 }}>
+        <input type="checkbox" disabled={!rows.length} checked={rows.length > 0 && rows.every(tx => selected.has(tx.id))}
+          onChange={toggleAll} style={{ accentColor: T.gold }} />
+        Select all visible
+      </label>
+      {!rows.length && <p>No transactions match these filters.</p>}
+      {rows.map(tx => {
+        const active = expanded === tx.id;
+        const currency = tradeCurrency(tx);
+        const linked = tx.harvestSale || linkedHarvestSaleIds(tx).length || tx.harvestLots?.length;
+        const buy = tx.side === "buy";
+        return (
+          <div key={tx.id} style={{ borderTop: "1px solid " + T.border, background: active ? T.card : "transparent" }}>
+            <div style={{ display: "flex", alignItems: "center" }}>
+              <input type="checkbox" aria-label={"Select " + tx.ticker + " " + tx.date}
+                checked={selected.has(tx.id)} onChange={() => toggleSelect(tx.id)} style={{ accentColor: T.gold }} />
+              <button type="button" aria-expanded={active} onClick={() => setExpanded(active ? null : tx.id)}
+                style={{ display: "flex", flex: 1, minWidth: 0, alignItems: "center", gap: 6, padding: "12px 4px",
+                  color: T.text, background: "transparent", border: 0, font: "inherit", textAlign: "left", cursor: "pointer" }}>
+                <span style={{ display: "grid", gap: 5, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                  <strong>{tx.ticker}</strong>
+                  <time style={{ color: T.textDim, fontSize: 10 }}>{tx.date}</time>
+                </span>
+                <span style={{ display: "grid", textAlign: "right", gap: 5, maxWidth: "57%", overflowWrap: "anywhere" }}>
+                  <strong>{hidden ? "••••" : fmtMoney(transactionValue(tx.qty, tx.price), currency)}</strong>
+                  <span style={{ color: buy ? T.green : T.red, fontSize: 11 }}>
+                    {buy ? "Buy" : "Sell"} {hidden ? "••••" : fmtNum(tx.qty, 6)}
+                  </span>
+                </span>
+                <ChevronRight size={15} style={{ transform: active ? "rotate(90deg)" : undefined, color: T.textDim }} />
+              </button>
+            </div>
+            {active && <div style={{ display: "grid", gap: 10, padding: "4px 12px 14px 26px", lineHeight: 1.5, overflowWrap: "anywhere" }}>
+              <span>{tx.assetClass} · {currency}</span>
+              <span>Price {hidden ? "••••" : fmtMoney(tx.price, currency)} · Fee {hidden ? "••••" : fmtMoney(tx.fee || 0, currency)}</span>
+              <span style={{ color: T.textDim }}>Notes · {hidden ? "••••" : tx.notes || "—"}</span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <button style={{ ...actionStyle, color: linked ? T.gold : T.text }} disabled={busy || hidden} onClick={() => onTaxEdit(tx.id)}>
+                  {linked ? "Tax · Linked" : "Tax details"}
+                </button>
+                <button style={actionStyle} disabled={busy || hidden} onClick={() => onEdit(tx)}>Edit</button>
+                <button style={{ ...actionStyle, color: T.red }} disabled={busy}
+                  onClick={() => { if (window.confirm("Delete " + tx.ticker + " on " + tx.date + "?")) onDelete(tx); }}>Delete</button>
+              </div>
+            </div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function TransactionTable({
   transactions,
+  onEdit,
   onTaxEdit,
   onDelete,
   onUpdate,
@@ -1331,6 +1276,14 @@ function TransactionTable({
   tickerStatus = {},
   checkingTickers,
 }) {
+  const [smallScreen, setSmallScreen] = useState(() => window.matchMedia("(max-width: 760px)").matches);
+  const [showTable, setShowTable] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 760px)");
+    function update() { setSmallScreen(media.matches); }
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const [openCol, setOpenCol] = useState(null); // column key for popover
   const [anchor, setAnchor] = useState(null);
   // Stable across re-renders (setOpenCol/setAnchor are stable setState refs)
@@ -1346,6 +1299,8 @@ function TransactionTable({
   const [bulkClassMenu, setBulkClassMenu] = useState(false);
   const [bulkError, setBulkError] = useState("");
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const compact = smallScreen && !showTable && !editingId;
+  const bulkDialog = useDialog({ open: confirmBulkDelete, title: "Delete transactions", onClose: () => setConfirmBulkDelete(false), busy });
 
   // Each filter: Set of allowed values; if empty, treat as "all" (no filter).
   // Defaults are computed lazily from the data.
@@ -1523,7 +1478,7 @@ function TransactionTable({
     setDraft(null);
   }
 
-  function commitEdit() {
+  async function commitEdit() {
     if (!draft || !editingId) return;
     const original = transactions.find((t) => t.id === editingId);
     if (!original) {
@@ -1550,10 +1505,11 @@ function TransactionTable({
       qty: qn,
       price: pn,
       currency: cur,
+      ...(cur!=="BRL" && {fxRate:undefined,effectiveFxRate:undefined}),
       fee: feeN,
       notes: draft.notes.trim(),
     };
-    if (typeof onUpdate === "function") onUpdate(updated);
+    if (typeof onUpdate !== "function" || !(await onUpdate(updated))) return;
     cancelEdit();
   }
 
@@ -1783,9 +1739,9 @@ function TransactionTable({
             paddingRight: "max(20px, env(safe-area-inset-right, 0px))",
             overflowY: "auto",
           }}
-          onClick={() => setConfirmBulkDelete(false)}
+          onClick={bulkDialog.requestClose}
         >
-          <div
+          <div {...bulkDialog.dialogProps}
             onClick={(e) => e.stopPropagation()}
             style={{
               background: T.cardElev,
@@ -1850,6 +1806,28 @@ function TransactionTable({
         </div>
       )}
 
+    {smallScreen && (
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 5, margin: "9px 0", font: "11px " + FONT_MONO }}>
+        {compact && [["date", "Date"], ["ticker", "Ticker"], ["side", "Side"], ["assetClass", "Class"]].map(([col, label]) => (
+          <button key={col} data-col-header={col} aria-expanded={openCol === col} aria-label={"Sort and filter by " + label}
+            style={{ ...actionStyle, color: isFiltered(col) || sort.col === col ? T.gold : T.text }}
+            onClick={event => {
+              if (openCol === col) closePopover();
+              else { setOpenCol(col); setAnchor(event.currentTarget); }
+            }}>
+            {label}{isFiltered(col) && " •"}{sort.col === col && (sort.dir === "asc" ? " ↑" : " ↓")}
+          </button>
+        ))}
+        <button style={{ ...actionStyle, marginLeft: "auto" }} disabled={!!editingId}
+          onClick={() => { closePopover(); setShowTable(!showTable); }}>{compact ? "Table" : "List"}</button>
+      </div>
+    )}
+    <HistorySummary rows={visible} hidden={valuesHidden} />
+    {compact ? (
+      <CompactTransactions rows={visible} selected={selected} toggleSelect={toggleSelect}
+        toggleAll={toggleSelectAllVisible} onEdit={onEdit} onTaxEdit={onTaxEdit} onDelete={onDelete}
+        busy={busy} hidden={valuesHidden} />
+    ) : (
     <ScrollHintTable fadeBg={T.bg}>
     <div style={{ position: "relative", border: `1px solid ${T.borderSoft}` }}>
       <table
@@ -2123,8 +2101,8 @@ function TransactionTable({
                     borderBottom: `1px solid ${T.borderSoft}`,
                     background: isSelected ? "rgba(201, 169, 97, 0.06)" : "transparent",
                   }}
-                  onDoubleClick={() => startEdit(tx)}
-                  title={
+                  onDoubleClick={() => !valuesHidden && startEdit(tx)}
+                  title={valuesHidden ? undefined :
                     tx.notes
                       ? `${tx.assetClass || "—"} · fee ${feeStr}\n${tx.notes}`
                       : `${tx.assetClass || "—"} · fee ${feeStr}`
@@ -2191,7 +2169,7 @@ function TransactionTable({
                     </span>
                   </td>
                   <td style={{ padding: "4px 2px" }}>
-                    <button type="button" disabled={busy || editingId != null} onClick={(event) => { event.stopPropagation(); onTaxEdit?.(tx.id); }} onDoubleClick={event => event.stopPropagation()} aria-label={`Tax details for ${tx.ticker} ${tx.date}${isRepurchase ? ", linked harvesting repurchase" : ""}${tx.harvestLots?.length ? ", sold lots linked" : ""}`} style={{ minHeight: 36, width: "100%", padding: "4px 2px", border: 0, borderRadius: 3, background: taxLabel !== "—" ? "rgba(201,169,97,.08)" : "transparent", color: taxLabel !== "—" || tx.harvestLots?.length ? T.gold : T.textFaint, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: FONT_MONO, fontSize: 9, cursor: "pointer" }}>
+                    <button type="button" disabled={busy || valuesHidden || editingId != null} onClick={(event) => { event.stopPropagation(); onTaxEdit?.(tx.id); }} onDoubleClick={event => event.stopPropagation()} aria-label={`Tax details for ${tx.ticker} ${tx.date}${isRepurchase ? ", linked harvesting repurchase" : ""}${tx.harvestLots?.length ? ", sold lots linked" : ""}`} style={{ minHeight: 36, width: "100%", padding: "4px 2px", border: 0, borderRadius: 3, background: taxLabel !== "—" ? "rgba(201,169,97,.08)" : "transparent", color: taxLabel !== "—" || tx.harvestLots?.length ? T.gold : T.textFaint, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: FONT_MONO, fontSize: 9, cursor: "pointer" }}>
                       {taxLabel}
                       {!tx.harvestSale && tx.harvestLots?.length > 0 && <Link2 size={10} />}
                     </button>
@@ -2216,7 +2194,7 @@ function TransactionTable({
                       whiteSpace: "nowrap",
                     }}
                   >
-                    {fmtNum(tx.qty, 0)}
+                    {valuesHidden ? "••••" : fmtNum(tx.qty, 6)}
                   </td>
                   <td
                     style={{
@@ -2253,12 +2231,12 @@ function TransactionTable({
                       fontSize: 10,
                     }}
                   >
-                    {tx.notes || "—"}
+                    {valuesHidden ? "••••" : tx.notes || "—"}
                   </td>
                   <td style={{ padding: "6px 2px", textAlign: "right", whiteSpace: "nowrap" }}>
                     <button
                       onClick={() => startEdit(tx)}
-                      disabled={busy}
+                      disabled={busy || valuesHidden}
                       title="Edit inline"
                       style={{
                         background: "transparent",
@@ -2295,41 +2273,10 @@ function TransactionTable({
             })
           )}
         </tbody>
-        {(() => {
-          if (visible.length === 0) return null;
-          let netQty = 0;
-          const totals = new Map();
-          for (const tx of visible) {
-            const sign = tx.side === "sell" ? -1 : 1;
-            const q = Number(tx.qty) || 0;
-            netQty += sign * q;
-            const value = transactionValue(tx.qty, tx.price);
-            if (value != null) {
-              const currency = tx.currency || currencyForAssetClass(tx.assetClass) || "USD";
-              totals.set(currency, (totals.get(currency) ?? 0) + sign * value);
-            }
-          }
-          const netColor = netQty < 0 ? T.red : T.green;
-          const netStr = new Intl.NumberFormat("en-US", { maximumFractionDigits: 6 }).format(netQty);
-          const labelStyle = { padding: "6px 4px", fontSize: 9, letterSpacing: "0.12em", color: T.textFaint, textAlign: "right" };
-          const totalStyle = { padding: "6px 4px", textAlign: "right", fontSize: 11, fontWeight: 600, whiteSpace: "nowrap" };
-          return (
-            <tfoot>
-              <tr style={{ borderTop: `1px solid ${T.border}` }}>
-                <th scope="row" colSpan={6} style={labelStyle}>NET QTY</th>
-                <td style={{ ...totalStyle, color: netColor }}>{netStr}</td>
-                <th scope="row" style={labelStyle}>TOTAL VALUE</th>
-                <td style={{ ...totalStyle, color: valuesHidden ? T.textFaint : T.text }}>
-                  {valuesHidden ? "••••" : [...totals].sort(([a], [b]) => b.localeCompare(a)).map(([currency, value]) => (
-                    <div key={currency}>{fmtPrice(value, currency)}</div>
-                  ))}
-                </td>
-                <td colSpan={3} />
-              </tr>
-            </tfoot>
-          );
-        })()}
       </table>
+    </div>
+    </ScrollHintTable>
+    )}
 
       {openCol && (() => {
         const filterableCols = ["date", "side", "ticker", "assetClass"];
@@ -2367,19 +2314,17 @@ function TransactionTable({
         );
       })()}
     </div>
-    </ScrollHintTable>
-    </div>
   );
 }
 
 
 // CSV export
 function transactionsToCSV(transactions) {
-  const headers = ["id", "date", "side", "ticker", "qty", "price", "assetClass", "fee", "notes", "harvestSale", "harvestRebuySaleId", "harvestLots", "harvestRebuySaleIds", "couponRate", "maturityDate", "shortName", "source"];
+  const headers = ["id", "date", "side", "ticker", "qty", "price", "assetClass", "currency", "effectiveFxRate", "fee", "notes", "harvestSale", "harvestRebuySaleId", "harvestLots", "harvestRebuySaleIds", "couponRate", "maturityDate", "shortName", "source", "simplefinId", "accountId"];
   const lines = [headers.join(",")];
   for (const t of transactions) {
     const row = headers.map((h) => {
-      const v = t[h];
+      const v = h==="effectiveFxRate" ? t.effectiveFxRate ?? t.fxRate : t[h];
       if (v === null || v === undefined) return "";
       const s = h === "harvestLots" || h === "harvestRebuySaleIds" ? JSON.stringify(v) : String(v);
       if (s.includes(",") || s.includes('"') || s.includes("\n")) {
@@ -2407,31 +2352,6 @@ function downloadCSV(filename, content) {
 // --- Split Modal -----------------------------------------------------------
 // CUSIP pattern used to block non-stock tickers from splits.
 const CUSIP_RX_SPLIT = /^[0-9]{3}[A-Z0-9]{6}[0-9]$/;
-
-// Apply a split/grouping to a transaction list. Adjusts every transaction for
-// the ticker dated strictly BEFORE the split date: qty x (num/den), price x
-// (den/num), and records an audit trail (originalQty/originalPrice/splitDate).
-// Transactions on or after the split date, or for other tickers, pass through.
-export function applySplitToTransactions(transactions, { ticker, date, numerator, denominator }) {
-  const num = Number(numerator), den = Number(denominator);
-  const tkr = String(ticker).toUpperCase();
-  return transactions.map((tx) => {
-    if ((tx.ticker || "").toUpperCase() !== tkr || tx.date >= date) return tx;
-    const origQty = tx.qty, origPrice = tx.price;
-    return {
-      ...tx,
-      qty: parseFloat((origQty * (num / den)).toFixed(6)),
-      price: parseFloat((origPrice * (den / num)).toFixed(6)),
-      ...(Array.isArray(tx.harvestLots) && {
-        harvestLots: tx.harvestLots.map((lot) => ({ ...lot, qty: parseFloat((Number(lot.qty) * (num / den)).toFixed(6)) })),
-      }),
-      splitAdjusted: true,
-      originalQty: origQty,
-      originalPrice: origPrice,
-      splitDate: date,
-    };
-  });
-}
 
 function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }) {
   const [form, setForm] = useState({ ticker: "", date: "", type: "split", numerator: "", denominator: "" });
@@ -2870,12 +2790,22 @@ const SAMPLE_CSV = `date,side,ticker,qty,price,assetClass,fee,notes
 2024-03-15,buy,AAPL,10,175.50,Stocks,0,
 2024-03-20,buy,BBSE3,100,38.20,BRA Stocks,,monthly buy`;
 
+function ReviewMatch({ match, hidden }) {
+  if (!match) return null;
+  const amount = match.amount != null ? fmtMoney(match.amount, match.currency || "USD") : fmtNum(match.qty, 6) + " × " + fmtPrice(match.price, match.currency || "USD");
+  return <span style={{ display: "block", color: T.gold, fontSize: 11, whiteSpace: "normal", minWidth: 132 }}>
+    Review similar {match.ticker} {match.side || match.kind} without a shared ID · {match.date} {hidden ? "••••" : amount}
+  </span>;
+}
+
 function ImportModal({
   open,
   onClose,
   onConfirm,
   existingCount,
   existingTransactions = [],
+  existingIncome = [],
+  queueError, queueLoading, retryQueue, importError, saving,
   isAdmin = false,
   fidSyncing = false,
   fidSyncStatus = null,
@@ -2910,7 +2840,7 @@ function ImportModal({
   restoringDismissed = false,
   dismissUnmappedItem,
 }) {
-  const [tab, setTab] = useState("sync"); // sync | upload | fidelity
+  const [tab, setTab] = useState(isAdmin ? "sync" : "upload"); // sync | upload | fidelity
   const [text, setText] = useState("");
   const [parsed, setParsed] = useState(null); // { results, hadHeader, dateFormat }
   const [decimalPrompt, setDecimalPrompt] = useState(false); // ambiguous comma found
@@ -2957,12 +2887,16 @@ function ImportModal({
     return s;
   }, [existingTransactions]);
 
-  // Flag rows that match an already-saved transaction (same ticker/side/qty/date).
+  // Compare legacy rows against history and earlier rows in this selection.
   function annotateDuplicates(results) {
-    if (dupKeySet.size === 0) return results;
-    return results.map((r) =>
-      r.tx && dupKeySet.has(dupKey(r.tx)) ? { ...r, duplicate: true } : r
-    );
+    const prior = [...existingTransactions];
+    return results.map(r => {
+      if (!r.tx) return r;
+      const match = possibleMatch(r.tx, prior);
+      const duplicate = !!(r.duplicate || match || dupKeySet.has(dupKey(r.tx)));
+      prior.push(r.tx);
+      return { ...r, match, duplicate };
+    });
   }
 
   // Default check state: all rows except detected duplicates.
@@ -2982,7 +2916,7 @@ function ImportModal({
       setStructuralPrompt(false);
       setMode("append");
       setFileError("");
-      setTab("sync");
+      setTab(isAdmin ? "sync" : "upload");
       setCheckedRows(new Set());
       setDupFilter("all");
       setEditingIdx(null);
@@ -3261,16 +3195,22 @@ function ImportModal({
       needsTicker: false,
       errors: [],
       ambiguous: false,
-      duplicate: dupKeySet.has(dupKey(editedTx)),
+      duplicate: dupKeySet.has(dupKey(editedTx)) || !!possibleMatch(editedTx, existingTransactions),
+      match: possibleMatch(editedTx, existingTransactions),
       rawNumbers: existing?.rawNumbers,
       tx: editedTx,
     };
     const newResults = parsed.results.map((r, i) => (i === editingIdx ? updatedResult : r));
     setParsed({ ...parsed, results: newResults });
+    if (updatedResult.duplicate) setCheckedRows(prev => { const next = new Set(prev); next.delete(editingIdx); return next; });
     setEditingIdx(null);
     setEditDraft(null);
   }
 
+  const { dialogProps, requestClose } = useDialog({
+    open, title: "Sync & Import", onClose, busy: saving || approvingFid || approvingFidBond,
+    dirty: !!(parsed || text.trim() || editDraft || Object.keys(bondTickerEdits).length),
+  });
   if (!open) return null;
 
   const validCount = parsed ? parsed.results.filter((r) => r.ok).length : 0;
@@ -3312,9 +3252,10 @@ function ImportModal({
         paddingRight: "max(20px, env(safe-area-inset-right, 0px))",
         overflowY: "auto",
       }}
-      onClick={onClose}
+      onClick={requestClose}
     >
       <div
+        {...dialogProps}
         onClick={(e) => e.stopPropagation()}
         style={{
           background: T.cardElev,
@@ -3343,10 +3284,12 @@ function ImportModal({
               textTransform: "uppercase",
             }}
           >
-            Import Transactions
+            Sync &amp; Import
           </div>
           <button
-            onClick={onClose}
+            type="button"
+            aria-label="Close Sync & Import"
+            onClick={requestClose}
             style={{
               background: "transparent",
               border: "none",
@@ -3359,6 +3302,10 @@ function ImportModal({
           </button>
         </div>
 
+        {importError && <div role="alert" style={{ color: T.red, padding: 14 }}>{importError}</div>}
+        {queueError && tab === "sync" && <div role="alert" style={{ color: T.red, padding: 14 }}>
+          {queueError} <button onClick={retryQueue}>Reload history and queue</button>
+        </div>}
         {/* Structural break prompt (BR decimal in comma-CSV) */}
         {structuralPrompt && (
           <div
@@ -3490,7 +3437,7 @@ function ImportModal({
                 }}
               >
                 {[
-                  { id: "sync", label: "Sync" },
+                  ...(isAdmin ? [{ id: "sync", label: "Sync" }] : []),
                   { id: "upload", label: "Upload CSV" },
                   { id: "fidelity", label: "Fidelity" },
                 ].map((t) => {
@@ -3615,7 +3562,8 @@ function ImportModal({
                 </div>
               )}
 
-              {tab === "sync" && (
+              {tab === "sync" && queueLoading && <div role="status">Refreshing queue…</div>}
+              {tab === "sync" && !queueLoading && !queueError && (
                 <div>
                   {isAdmin && (
                     <div
@@ -3673,12 +3621,6 @@ function ImportModal({
                     </div>
                   )}
 
-                  {/* Fidelity Import — staged by the automation (item 38), extended
-                      for the SimpleFin sync (docs/plans/simplefin-fidelity-feed.md
-                      Fase 1): trades, income and unmapped rows each get their own
-                      section. Visible to everyone (only the Sync Fidelity trigger
-                      above is admin-gated) — this is the same behavior the old
-                      standalone "Fidelity Import" card (outside this modal) had. */}
                   {pendingFid.length === 0 && pendingFidBond.length === 0 && pendingUnmapped.length === 0 ? (
                     <div
                       style={{
@@ -3813,9 +3755,10 @@ function ImportModal({
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, padding: "4px 8px" }}>
                                           {t.ticker}
+                                          <ReviewMatch match={possibleMatch(t, existingTransactions)} hidden={valuesHidden} />
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, textAlign: "right", padding: "4px 8px" }}>
-                                          {fmtNum(t.qty)}
+                                          {valuesHidden ? "••••" : fmtNum(t.qty, 6)}
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, textAlign: "right", padding: "4px 8px" }}>
                                           {valuesHidden ? "•••" : fmtMoney(t.price, cur)}
@@ -4039,6 +3982,7 @@ function ImportModal({
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, padding: "4px 8px" }}>
                                           {e.date}
+                                          <ReviewMatch match={possibleMatch(e, existingIncome)} hidden={valuesHidden} />
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textDim, padding: "4px 8px", textTransform: "capitalize" }}>
                                           {e.kind}
@@ -4216,7 +4160,7 @@ function ImportModal({
                                 </thead>
                                 <tbody>
                                   {pendingUnmapped.map((u, i) => {
-                                    const rowId = u.simplefinId || i;
+                                    const rowId = providerKey(u) || i;
                                     const inFlight = unmappedActionId === rowId;
                                     const expanded = expandedUnmappedId === rowId;
                                     return (
@@ -4801,10 +4745,10 @@ function ImportModal({
                             {r.needsTicker ? "? CUSIP" : r.tx ? r.tx.ticker : "—"}
                           </td>
                           <td style={{ padding: "6px 10px", color: T.text }}>
-                            {r.tx ? fmtNum(r.tx.qty) : "—"}
+                            {valuesHidden ? "••••" : r.tx ? fmtNum(r.tx.qty) : "—"}
                           </td>
                           <td style={{ padding: "6px 10px", color: T.text }}>
-                            {r.tx ? fmtNum(r.tx.price, 2) : "—"}
+                            {valuesHidden ? "••••" : r.tx ? fmtNum(r.tx.price, 2) : "—"}
                           </td>
                           <td style={{ padding: "6px 10px", color: T.textDim }}>
                             {r.needsAssetClass ? (
@@ -4854,9 +4798,9 @@ function ImportModal({
                             {r.duplicate && (
                               <span
                                 style={{ color: T.red, fontWeight: 600 }}
-                                title="A saved transaction already has this ticker, side, qty and date. Check the box to import anyway."
+                                title="Compare both rows before including this entry."
                               >
-                                Duplicate
+                                {r.match ? <ReviewMatch match={r.match} hidden={valuesHidden} /> : "Duplicate ID"}
                               </span>
                             )}
                           </td>
@@ -4982,7 +4926,7 @@ function ImportModal({
 
 // --- Main view -------------------------------------------------------------
 
-function BondIncomeAudit({ bondIncome, onDelete, saving }) {
+function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
   const [open, setOpen] = useState(false);
   const [confirmId, setConfirmId] = useState(null);
 
@@ -5094,7 +5038,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving }) {
                   {label}
                 </div>
                 <div style={{ fontSize: 13, color: kind === "tax" ? T.red : T.text, lineHeight: 1.4, overflowWrap: "anywhere" }}>
-                  {kind === "tax" ? "-" : ""}{fmt(totalByKind[kind])}
+                  {kind === "tax" ? "-" : ""}{valuesHidden ? "••••" : fmt(totalByKind[kind])}
                 </div>
               </div>
             ))}
@@ -5121,7 +5065,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving }) {
                       <td style={{ ...tdStyle, fontWeight: 600 }}>{e.ticker || "—"}</td>
                       <td style={{ ...tdStyle, color: T.textDim }}>{e.kind || "—"}</td>
                       <td style={{ ...tdStyle, color: T.textFaint }}>{e.source || "—"}</td>
-                      <td style={{ ...tdStyle, textAlign: "right", color: e.kind === "tax" ? T.red : T.green }}>{e.kind === "tax" ? "-" : ""}{fmt(e.amount)}</td>
+                      <td style={{ ...tdStyle, textAlign: "right", color: e.kind === "tax" ? T.red : T.green }}>{e.kind === "tax" ? "-" : ""}{valuesHidden ? "••••" : fmt(e.amount)}</td>
                       <td style={{ ...tdStyle, padding: "4px 8px" }}>
                         {isConfirming ? (
                           <span style={{ display: "flex", gap: 4, alignItems: "center" }}>
@@ -5208,7 +5152,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
   const [importOpen, setImportOpen] = useState(false);
   // Transaction history starts collapsed, matching Income History, so the
   // tab opens without scrolling past hundreds of rows.
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(() => window.matchMedia("(max-width: 760px)").matches);
   const [splitCardOpen, setSplitCardOpen] = useState(false);
   const [splitHistoryOpen, setSplitHistoryOpen] = useState(false);
   // Fidelity automation (item 38): trades staged by the scraper, awaiting approval.
@@ -5266,29 +5210,13 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
   const [fidSyncing, setFidSyncing] = useState(false);
   const [fidSyncStatus, setFidSyncStatus] = useState(null); // { connected, lastSync, lastError, nextSyncAt }
   const [fidSyncMessage, setFidSyncMessage] = useState(null);
-  // Ticker resolution status: { [TICKER]: "ok" | "error" } — cached in localStorage
-  // so we don't re-hit the price API for already-validated tickers every load.
-  const [tickerStatus, setTickerStatus] = useState(() => {
-    try {
-      const raw = localStorage.getItem("tickerStatus");
-      return raw ? JSON.parse(raw) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [tickerStatus, setTickerStatus] = useState({});
   const [checkingTickers, setCheckingTickers] = useState(() => new Set());
-  const isAdmin = isUserAdmin(auth);
+  const isAdmin = !!auth?.feedOwner;
   const onAuthFailRef = useRef(onAuthFail);
   useEffect(() => {
     onAuthFailRef.current = onAuthFail;
   }, [onAuthFail]);
-
-  // Persist ticker status cache.
-  useEffect(() => {
-    try {
-      localStorage.setItem("tickerStatus", JSON.stringify(tickerStatus));
-    } catch {}
-  }, [tickerStatus]);
 
   // Verify a set of transactions' tickers against the price API, in small batches
   // (respecting rate limits). `force` re-checks even already-known tickers.
@@ -5347,6 +5275,9 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
     }
   }
 
+  const [dispute,setDispute]=useState(null);
+  const ledgerVersion = useRef(null);
+  const [reload, setReload] = useState(0);
   // Initial load
   useEffect(() => {
     let cancelled = false;
@@ -5355,14 +5286,18 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
     fetchTransactionsFromServer(auth)
       .then((data) => {
         if (cancelled) return;
-        const raw = Array.isArray(data.transactions) ? data.transactions : [];
+        if (data.historyAvailable === false || !Array.isArray(data.transactions)) throw new Error("Transaction history is unavailable.");
+        setUnavailable(false);
+        const raw = data.transactions;
         // Backfill assetClass on legacy records via inferAssetClass.
         const migrated = raw.map((t) => {
           if (t.assetClass) return t;
           const cls = inferAssetClass(t.ticker) || (t.currency === "BRL" ? "Unallocated BRL" : "Unallocated USD");
           return { ...t, assetClass: cls };
         });
+        ledgerVersion.current=data.savedAt;
         setTransactions(migrated);
+        onTransactionsChange?.(migrated, data.bondIncome ?? [], data.savedAt, data.splitEvents ?? []);
         setBondIncome(Array.isArray(data.bondIncome) ? data.bondIncome : []);
         setLoading(false);
         // Validate tickers against the price API in the background.
@@ -5374,73 +5309,114 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
           onAuthFailRef.current();
           return;
         }
+        setUnavailable(true);
         setError(err.message || "Failed to load");
         setLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [auth]);
+  }, [auth, reload]);
 
-  async function persist(nextList, nextIncome) {
+  async function reapply() {
+    if (!dispute || dispute.reasons.length || saving) return;
     setSaving(true);
     try {
-      await saveTransactionsToServer(auth, nextList, nextIncome);
+      await saveTransactionsToServer(auth,dispute.transactions,dispute.bondIncome,undefined,undefined,dispute.version);
+      location.reload();
+    } catch {
+      setDispute(null);
+      setError("Save unconfirmed. Review your draft before retrying.");
+    } finally { setSaving(false); }
+  }
+
+  async function persist(nextList, nextIncome, patch) {
+    if (unavailable || loading || saving || (patch && (queueLoading || queueError))) return false;
+    setError(null);
+    setSaving(true);
+    try {
+      const pendingPatch = patch && { ...patch, expectedRevision: queueRevision.current };
+      const saved = await saveTransactionsToServer(auth, nextList, nextIncome, undefined, pendingPatch, ledgerVersion.current);
+      ledgerVersion.current=saved.savedAt;
       setTransactions(nextList);
       if (Array.isArray(nextIncome)) setBondIncome(nextIncome);
-      onTransactionsChange?.(nextList);
+      onTransactionsChange?.(nextList, nextIncome ?? bondIncome, saved.savedAt);
       return true;
     } catch (err) {
-      setError(err.message || "Save failed");
+      if (!patch && err.code===409) {
+        try {
+          const server=await fetchTransactionsFromServer(auth);
+          const diff=mergeLedger({base:{transactions,bondIncome,splitEvents},next:{transactions:nextList,bondIncome:nextIncome??bondIncome},server});
+          setDispute({...diff,version:server.savedAt});
+        } catch {setError("Could not load changes. Keep your draft and retry.");}
+      } else if (patch) setQueueError("Approval could not be confirmed. Reload the history and queue before retrying.");
+      else setError(err.message || "Save failed");
       return false;
     } finally {
       setSaving(false);
     }
   }
 
-  // Load Fidelity automation staging on mount. Filters out anything already live
-  // (defensive — the server staging endpoint already skips live dups). Fail-silent.
-  useEffect(() => {
-    let cancelled = false;
-    fetchPendingFidelity(auth).then((p) => {
-      if (cancelled) return;
-      const liveTxKeys = new Set(transactions.map(dupKey));
-      const freshTx = (p.transactions || []).filter((t) => !liveTxKeys.has(dupKey(t)));
-      const liveBondKeys = new Set(bondIncome.map((e) => `${e.date}|${e.ticker}|${e.amount}`));
-      const freshBond = (p.bondIncome || []).filter(
-        (e) => !liveBondKeys.has(`${e.date}|${e.ticker}|${e.amount}`)
-      );
-      const freshBalance = pruneUnchangedBalanceCandidates(p.balanceCandidates, holdings);
+  const queueRevision = useRef(null);
+  const queueRead = useRef(0);
+  const [queueError, setQueueError] = useState("");
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+
+  async function patchPendingFidelity(patch) {
+    if (queueError || queueLoading) return false;
+    try {
+      const res = await apiFetch("/api/fidelity-pending", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...patch, expectedRevision: queueRevision.current }),
+      });
+      if (!res.ok) throw new Error();
+      const result = await res.json();
+      queueRevision.current = result.revision;
+      return true;
+    } catch {
+      setQueueError("Could not confirm the queue update. Reload before retrying.");
+      return false;
+    }
+  }
+
+  async function refreshQueue() {
+    const request = ++queueRead.current;
+    setQueueLoading(true);
+    try {
+      const p = await fetchPendingFidelity();
+      if (queueRead.current !== request) return;
+      queueRevision.current = p.revision;
+      const freshTx = unrecorded(p.transactions, transactions);
+      const freshBond = unrecorded(p.bondIncome, bondIncome, incomeKey);
       setPendingFid(freshTx);
       setPendingFidBond(freshBond);
-      setPendingUnmapped(p.unmapped || []);
-      setDismissedUnmapped(p.dismissedUnmapped || []);
-      setPendingBondHoldings(p.bondHoldings || []);
-      setBondBindings(p.bondBindings || {});
-      setPendingFidChecked(new Set(freshTx.map((t) => t.id || dupKey(t))));
-      setPendingFidBondChecked(new Set(freshBond.map((e) => e.id)));
-      // Cash / Bank Bonds balances auto-apply — no approval queue.
-      // Key includes the proposed value (not just id) so a real value change
-      // re-applies even though the candidate id is deterministic per account.
-      const toApply = freshBalance.filter(
-        (c) => !appliedBalanceIdsRef.current.has(`${c.id}:${c.proposed}`)
-      );
-      for (const c of toApply) {
-        appliedBalanceIdsRef.current.add(`${c.id}:${c.proposed}`);
-        // Pass the per-bond holdings snapshot so the Bank Bonds candidate can
-        // record per-bond current values (descKey -> market value) for
-        // Position Performance's per-bond match.
-        onApproveFidelityBalance?.(c, p.bondHoldings || []);
+      setPendingUnmapped(p.unmapped);
+      setDismissedUnmapped(p.dismissedUnmapped);
+      setPendingBondHoldings(p.bondHoldings);
+      setBondBindings(p.bondBindings);
+      setPendingFidChecked(new Set(freshTx.filter(t => !possibleMatch(t, transactions)).map(t => t.id || dupKey(t))));
+      setPendingFidBondChecked(new Set(freshBond.filter(t => !possibleMatch(t, bondIncome)).map(t => t.id)));
+      for (const candidate of pruneUnchangedBalanceCandidates(p.balanceCandidates, holdings)) {
+        const key = JSON.stringify([candidate.id, candidate.proposed, candidate.asOf, candidate.accounts]);
+        if (appliedBalanceIdsRef.current.has(key)) continue;
+        appliedBalanceIdsRef.current.add(key);
+        onApproveFidelityBalance?.(candidate, p.bondHoldings);
       }
-      if ((p.balanceCandidates || []).length > 0) {
-        patchPendingFidelity(auth, { balanceCandidates: [] });
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth, transactions, bondIncome]);
+      setQueueError("");
+    } catch {
+      if (queueRead.current === request) setQueueError("Could not refresh Fidelity data. Reload before retrying.");
+    } finally {
+      if (queueRead.current === request) setQueueLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!isAdmin || loading || unavailable) return;
+    refreshQueue();
+    return () => { queueRead.current++; };
+  }, [auth, transactions, bondIncome, isAdmin, loading, unavailable]);
 
   // Sync metadata (admin-only feature, but harmless to fetch for anyone —
   // the endpoint just reads this user's own staging blob).
@@ -5465,9 +5441,8 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
       // for the background callers (refreshAll / the Bank Bonds "Refresh
       // price" button, via src/App.jsx syncFidelityAndFetchCandidates) --
       // see api/fidelity-pending.js handleSync (sep/2026).
-      const res = await fetch("/api/fidelity-pending?resource=sync&force=1", {
+      const res = await apiFetch("/api/fidelity-pending?resource=sync&force=1", {
         method: "POST",
-        headers: authHeaders(auth),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 401 && typeof onAuthFail === "function") {
@@ -5493,38 +5468,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
           `Synced: +${data.added} trade${data.added === 1 ? "" : "s"}, +${data.addedBond} income, +${data.addedBalance} balance update${data.addedBalance === 1 ? "" : "s"}, +${data.addedUnmapped} unmapped.`
         );
       }
-      const p = await fetchPendingFidelity(auth);
-      const liveTxKeys = new Set(transactions.map(dupKey));
-      const freshTx = (p.transactions || []).filter((t) => !liveTxKeys.has(dupKey(t)));
-      const liveBondKeys = new Set(bondIncome.map((e) => `${e.date}|${e.ticker}|${e.amount}`));
-      const freshBond = (p.bondIncome || []).filter(
-        (e) => !liveBondKeys.has(`${e.date}|${e.ticker}|${e.amount}`)
-      );
-      const freshBalance = pruneUnchangedBalanceCandidates(p.balanceCandidates, holdings);
-      setPendingFid(freshTx);
-      setPendingFidBond(freshBond);
-      setPendingUnmapped(p.unmapped || []);
-      setDismissedUnmapped(p.dismissedUnmapped || []);
-      setPendingBondHoldings(p.bondHoldings || []);
-      setBondBindings(p.bondBindings || {});
-      setPendingFidChecked(new Set(freshTx.map((t) => t.id || dupKey(t))));
-      setPendingFidBondChecked(new Set(freshBond.map((e) => e.id)));
-      // Cash / Bank Bonds balances auto-apply — no approval queue.
-      // Key includes the proposed value (not just id) so a real value change
-      // re-applies even though the candidate id is deterministic per account.
-      const toApply = freshBalance.filter(
-        (c) => !appliedBalanceIdsRef.current.has(`${c.id}:${c.proposed}`)
-      );
-      for (const c of toApply) {
-        appliedBalanceIdsRef.current.add(`${c.id}:${c.proposed}`);
-        // Pass the per-bond holdings snapshot so the Bank Bonds candidate can
-        // record per-bond current values (descKey -> market value) for
-        // Position Performance's per-bond match.
-        onApproveFidelityBalance?.(c, p.bondHoldings || []);
-      }
-      if ((p.balanceCandidates || []).length > 0) {
-        patchPendingFidelity(auth, { balanceCandidates: [] });
-      }
+      await refreshQueue();
     } catch (e) {
       setFidSyncMessage(e.message || "Network error");
     } finally {
@@ -5552,18 +5496,15 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
       // collectRawFields in lib/simplefin-map.js) -- stripped here so live
       // transactions stay clean. Keep `simplefinId` for future dedupe and
       // leave the staging descriptions out of the live Notes field.
-      const liveKeys = new Set(transactions.map(dupKey));
-      const toAdd = selected
-        .filter((t) => !liveKeys.has(dupKey(t)))
+      const toAdd = unrecorded(selected, transactions)
         .map(({ rawFields, feedQtyField, feedPriceField, ...rest }) =>
           rest.source === "simplefin" ? { ...rest, notes: "" } : rest
         );
       const nextTx = [...transactions, ...toAdd];
-      if (!(await persist(nextTx))) return;
       // Only remove the approved rows from staging — leaves unchecked trades
       // (and the income/balance/unmapped sections) untouched.
       const remaining = pendingFid.filter((t) => !pendingFidChecked.has(keyOf(t)));
-      await patchPendingFidelity(auth, { transactions: remaining });
+      if (!(await persist(nextTx, undefined, { transactions: remaining }))) return;
       setPendingFid(remaining);
       setPendingFidChecked(new Set(remaining.map(keyOf)));
       verifyTickers(toAdd);
@@ -5577,7 +5518,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
   async function discardPendingFid() {
     setApprovingFid(true);
     try {
-      await patchPendingFidelity(auth, { transactions: [] });
+      if (!(await patchPendingFidelity({ transactions: [] }))) return;
       setPendingFid([]);
       setPendingFidChecked(new Set());
     } finally {
@@ -5599,7 +5540,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
     if (selected.length === 0) return;
     setApprovingFidBond(true);
     try {
-      const seen = new Set(bondIncome.map((e) => `${e.date}|${e.ticker}|${e.amount}`));
+      const seen = new Set(bondIncome.map(incomeKey));
       const nextIncome = [...bondIncome];
       // Binds to persist (descKey -> CUSIP) from the picks made in this
       // approval. Before this (jul/2026) the pick was applied to the single
@@ -5618,7 +5559,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         // dedupe key/push, so both use the final, user-confirmed ticker.
         const picked = bondTickerEdits[e.id];
         const finalEv = { ...e, ticker: picked ?? e.ticker };
-        const k = `${finalEv.date}|${finalEv.ticker}|${finalEv.amount}`;
+        const k = incomeKey(finalEv);
         if (seen.has(k)) continue;
         seen.add(k);
         nextIncome.push(finalEv);
@@ -5634,7 +5575,6 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         if (bondBindings[e.descKey] === cusip) continue; // already bound the same way
         newBindings[e.descKey] = cusip;
       }
-      await persist(transactions, nextIncome);
       const hasNewBindings = Object.keys(newBindings).length > 0;
       // A bind learned here also applies to the rows left in staging for that
       // same bond (unchecked rows, or later coupons of the same CD in this
@@ -5649,10 +5589,10 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         );
       // bondBindings is merged key-by-key server-side (never replaced), so
       // sending only the new pairs can't drop binds this client doesn't know.
-      await patchPendingFidelity(auth, {
+      if (!(await persist(transactions, nextIncome, {
         bondIncome: remaining,
         ...(hasNewBindings && { bondBindings: newBindings }),
-      });
+      }))) return;
       if (hasNewBindings) setBondBindings((prev) => ({ ...prev, ...newBindings }));
       setPendingFidBond(remaining);
       setPendingFidBondChecked(new Set(remaining.map((e) => e.id)));
@@ -5671,7 +5611,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
   async function discardPendingFidBond() {
     setApprovingFidBond(true);
     try {
-      await patchPendingFidelity(auth, { bondIncome: [] });
+      if (!(await patchPendingFidelity({ bondIncome: [] }))) return;
       setPendingFidBond([]);
       setPendingFidBondChecked(new Set());
     } finally {
@@ -5682,25 +5622,22 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
   // Unmapped rows are keyed by simplefinId when present, else their index in
   // pendingUnmapped (same fallback used for the table's React `key`).
   async function dismissUnmappedItem(item, index) {
-    const rowId = item.simplefinId || index;
+    const key = providerKey(item);
+    const rowId = key || index;
     setUnmappedActionId(rowId);
     try {
-      const remaining = pendingUnmapped.filter((u, i) => (u.simplefinId || i) !== rowId);
+      const remaining = pendingUnmapped.filter((u, i) => (providerKey(u) || i) !== rowId);
       // Also record a tombstone so the next sync doesn't re-add the row
       // (sep/2026 bugfix — Dismiss used to only drop it from `unmapped`, and
       // the sync re-mapped the same SimpleFin transaction every 6h forever).
       // Only possible when the row HAS a simplefinId; an index-keyed row has
       // no durable identity to remember, same limitation as everywhere else.
-      await patchPendingFidelity(auth, {
+      if (!(await patchPendingFidelity({
         unmapped: remaining,
-        ...(item.simplefinId ? { dismissedUnmapped: [item.simplefinId] } : {}),
-      });
+        ...(key ? { dismissedUnmapped: [key] } : {}),
+      }))) return;
       setPendingUnmapped(remaining);
-      if (item.simplefinId) {
-        setDismissedUnmapped((prev) =>
-          prev.includes(item.simplefinId) ? prev : [...prev, item.simplefinId]
-        );
-      }
+      if (key) setDismissedUnmapped(prev => [...new Set([...prev, key])]);
     } finally {
       setUnmappedActionId(null);
     }
@@ -5713,7 +5650,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
   async function restoreDismissedUnmapped() {
     setRestoringDismissed(true);
     try {
-      const ok = await patchPendingFidelity(auth, { clearDismissedUnmapped: true });
+      const ok = await patchPendingFidelity({ clearDismissedUnmapped: true });
       if (ok) setDismissedUnmapped([]);
     } finally {
       setRestoringDismissed(false);
@@ -5776,7 +5713,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
   }, [auth, transactions, bondIncome, bondBindings, pendingBondHoldings]);
 
   async function handleAdd(tx) {
-    await persist([...transactions, tx]);
+    if (!await persist([...transactions, tx])) return;
     setFormOpen(false);
     verifyTickers([tx], { force: true });
   }
@@ -5794,9 +5731,10 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         : { ...tx, harvestRebuySaleIds: [], harvestRebuySaleId: "" };
     }
     const next = transactions.map((t) => (t.id === tx.id ? tx : t));
-    await persist(next);
+    if (!await persist(next)) return false;
     setEditing(null);
     verifyTickers([tx], { force: true });
+    return true;
   }
 
   async function handleTaxUpdate(id, patch) {
@@ -5840,12 +5778,15 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
 
   async function handleImport(newTxs, mode, newIncome = [], distributions = []) {
     const existingIds = new Set(mode === "replace" ? [] : transactions.map((t) => t.id));
+    const providers = new Set(mode === "replace" ? [] : transactions.map(providerKey).filter(Boolean));
     for (const tx of newTxs) {
-      if (existingIds.has(tx.id)) {
+      const identity = providerKey(tx);
+      if (existingIds.has(tx.id) || (identity && providers.has(identity))) {
         setError("Import contains a transaction ID already present. Deselect duplicates or use Replace to restore a backup.");
         return;
       }
       existingIds.add(tx.id);
+      if (identity) providers.add(identity);
     }
     const next = mode === "replace" ? newTxs : [...transactions, ...newTxs];
     const taxLinkError = validateImportedTaxLinks(next);
@@ -5868,16 +5809,16 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
     for (const e of base) {
       const k = `${e.date}|${e.ticker}|${e.amount}`;
       if (distKeys.has(k)) continue; // drop the mis-captured distribution
-      seen.add(k);
+      seen.add(incomeKey(e));
       mergedIncome.push(e);
     }
     for (const e of newIncome) {
       const k = `${e.date}|${e.ticker}|${e.amount}`;
-      if (seen.has(k) || distKeys.has(k)) continue;
-      seen.add(k);
+      if (seen.has(incomeKey(e)) || possibleMatch(e, mergedIncome) || distKeys.has(k)) continue;
+      seen.add(incomeKey(e));
       mergedIncome.push(e);
     }
-    await persist(next, mergedIncome);
+    if (!(await persist(next, mergedIncome))) return;
     setImportOpen(false);
     verifyTickers(newTxs);
   }
@@ -5888,6 +5829,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
     downloadCSV(`transactions-${stamp}.csv`, csv);
   }
 
+  if (unavailable && !loading) return <div role="alert">{error} <button onClick={() => setReload(r => r + 1)}>Retry</button></div>;
   if (loading) {
     return (
       <div
@@ -5908,6 +5850,15 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
 
   return (
     <div>
+      {dispute && <InfoDialog title="Review transaction changes" onClose={()=>setDispute(null)}>
+        <div className="panel">
+          <p>Changed on server · {dispute.changes.join(", ") || "Revision updated"}</p>
+          {dispute.reasons.length ? <p>Cannot merge safely · {dispute.reasons.join(", ")}</p> :
+            <button disabled={saving} onClick={reapply}>Reapply draft to latest version</button>}
+          <button disabled={saving} onClick={()=>setDispute(null)}>Keep editing</button>
+          <button disabled={saving} onClick={()=>{if(confirm("Discard the draft and load the server version?"))location.reload();}}>Discard and reload</button>
+        </div>
+      </InfoDialog>}
       {error && (
         <div
           style={{
@@ -5961,9 +5912,9 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
           {saving && " - saving..."}
         </div>
         {!formOpen && !editing && (
-          <div style={{ display: "flex", gap: 6 }}>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
             <button
-              onClick={() => setImportOpen(true)}
+              disabled={valuesHidden} onClick={() => setImportOpen(true)}
               title="Import from CSV or paste"
               style={{
                 background: "transparent",
@@ -5986,7 +5937,8 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
             {transactions.length > 0 && (
               <button
                 onClick={handleExport}
-                title="Export to CSV"
+                disabled={valuesHidden}
+                title={valuesHidden ? "Show values to export" : "Export to CSV"}
                 style={{
                   background: "transparent",
                   border: `1px solid ${T.border}`,
@@ -6007,7 +5959,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
               </button>
             )}
             <button
-              onClick={() => setFormOpen(true)}
+              disabled={valuesHidden} onClick={() => setFormOpen(true)}
               style={{
                 background: T.gold,
                 border: "none",
@@ -6218,10 +6170,10 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                                     <tr key={tx.id}>
                                       <td style={{ ...tdStyle, textAlign: "left" }}>{tx.date}</td>
                                       <td style={{ ...tdStyle, textAlign: "right" }}>
-                                        {tx.qty} {"→"} <span style={{ color: T.gold }}>{newQty}</span>
+                                        {valuesHidden ? "••••" : tx.qty+" → "+newQty}
                                       </td>
                                       <td style={{ ...tdStyle, textAlign: "right" }}>
-                                        ${tx.price} {"→"} <span style={{ color: T.gold }}>${newPrice}</span>
+                                        {valuesHidden ? "••••" : "$"+tx.price+" → $"+newPrice}
                                       </td>
                                     </tr>
                                   );
@@ -6417,11 +6369,11 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         </div>
       )}
 
-      {taxEditingId && transactions.some(tx => tx.id === taxEditingId) && (
+      {!valuesHidden && taxEditingId && transactions.some(tx => tx.id === taxEditingId) && (
         <TaxTransactionEditor key={taxEditingId} transaction={transactions.find(tx => tx.id === taxEditingId)} transactions={transactions} onSave={handleTaxUpdate} onClose={() => setTaxEditingId(null)} busy={saving} valuesHidden={valuesHidden} />
       )}
 
-      {formOpen && !editing && (
+      {!valuesHidden && formOpen && !editing && (
         <TransactionForm
           knownTickers={knownTickers}
           transactions={transactions}
@@ -6432,8 +6384,8 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         />
       )}
 
-      {editing && (
-        <TransactionForm
+      {!valuesHidden && editing && (
+        <div id="transaction-editor"><TransactionForm
           key={editing.id}
           initial={editing}
           knownTickers={knownTickers}
@@ -6442,11 +6394,12 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
           onCancel={() => setEditing(null)}
           busy={saving}
           auth={auth}
-        />
+        /></div>
       )}
 
       <div style={{ marginBottom: 16 }}>
         <button
+          aria-expanded={historyOpen}
           onClick={() => setHistoryOpen((v) => !v)}
           style={{
             display: "flex",
@@ -6489,10 +6442,14 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
           </span>
         </button>
         {historyOpen && (
-          <TransactionTable
+          <TransactionTable key={String(valuesHidden)}
             transactions={transactions}
             onTaxEdit={setTaxEditingId}
             onUpdate={handleUpdate}
+            onEdit={tx => {
+              setEditing(tx);
+              requestAnimationFrame(() => document.getElementById("transaction-editor")?.scrollIntoView({ block: "center" }));
+            }}
             onDelete={handleDelete}
             onBulkDelete={handleBulkDelete}
             onBulkAssetClass={handleBulkAssetClass}
@@ -6505,6 +6462,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
       </div>
 
       <BondIncomeAudit
+        valuesHidden={valuesHidden}
         bondIncome={bondIncome}
         onDelete={(key) => {
           const next = bondIncome.filter(
@@ -6517,10 +6475,16 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
 
       <ImportModal
         open={importOpen}
-        onClose={() => setImportOpen(false)}
+        onClose={() => { setImportOpen(false); setBondTickerEdits({}); }}
         onConfirm={handleImport}
         existingCount={transactions.length}
         existingTransactions={transactions}
+        existingIncome={bondIncome}
+        importError={error}
+        queueError={queueError}
+        queueLoading={queueLoading}
+        retryQueue={() => setReload(r => r + 1)}
+        saving={saving}
         isAdmin={isAdmin}
         fidSyncing={fidSyncing}
         fidSyncStatus={fidSyncStatus}
@@ -6531,14 +6495,14 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         pendingFidChecked={pendingFidChecked}
         setPendingFidChecked={setPendingFidChecked}
         togglePendingFid={togglePendingFid}
-        approvingFid={approvingFid}
+        approvingFid={saving || approvingFid || approvingFidBond || fidSyncing}
         approvePendingFid={approvePendingFid}
         discardPendingFid={discardPendingFid}
         pendingFidBond={pendingFidBond}
         pendingFidBondChecked={pendingFidBondChecked}
         setPendingFidBondChecked={setPendingFidBondChecked}
         togglePendingFidBond={togglePendingFidBond}
-        approvingFidBond={approvingFidBond}
+        approvingFidBond={saving || approvingFid || approvingFidBond || fidSyncing}
         approvePendingFidBond={approvePendingFidBond}
         discardPendingFidBond={discardPendingFidBond}
         bondTickerEdits={bondTickerEdits}

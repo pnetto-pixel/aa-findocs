@@ -1,6 +1,7 @@
 node_modules/
 dist/
-package-lock.json
+test-results/
+playwright-report/
 .vercel
 .env
 .env.local

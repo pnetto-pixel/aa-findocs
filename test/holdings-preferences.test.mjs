@@ -2,7 +2,7 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
 
-const db = new Map([["u:holdings", JSON.stringify([{ id: "hold-a", target: 99 }])]]);
+const db = new Map([["u:holdings", JSON.stringify([{ id: "hold-a", ticker:"AAA", qty:1, target: 99 }])]]);
 let fail = false;
 mock.module("../lib/auth.js", { namedExports: { authenticate: async req => req.headers["x-test-user"]
   ? { ok: true, storageKey: `${req.headers["x-test-user"]}:holdings` } : { ok: false, status: 401, error: "Unauthorized" } } });
@@ -45,7 +45,7 @@ test("authenticated devices share preferences without writing holdings or exposi
   assert.deepEqual(saved.value.preferences.excludeClasses, ["bra stocks"]);
   assert.deepEqual((await call("u")).value, saved.value);
   assert.equal((await call("v")).value.revision, null);
-  assert.deepEqual((await call("u", "GET", undefined, null)).value.holdings, [{ id: "hold-a", target: 99 }]);
+  assert.deepEqual((await call("u", "GET", undefined, null)).value.holdings, [{ id: "hold-a", ticker:"AAA", qty:1, target: 99 }]);
 });
 
 test("atomic first-writer wins, stale member and invalid modes are rejected", async () => {
@@ -61,7 +61,7 @@ test("atomic first-writer wins, stale member and invalid modes are rejected", as
 test("an unconfirmed persistence failure leaves the last confirmed state intact", async () => {
   const before = (await call("u")).value;
   fail = true;
-  assert.equal((await call("u", "PUT", { patch: { grouping: "class" }, expectedRevision: before.revision })).code, 500);
+  assert.equal((await call("u", "PUT", { patch: { grouping: "class" }, expectedRevision: before.revision })).code, 503);
   fail = false;
   assert.deepEqual((await call("u")).value, before);
 });

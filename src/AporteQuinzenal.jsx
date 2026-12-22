@@ -20,7 +20,10 @@ import { previousMonthIncome, savedIncome, incomeChanged } from "./lib/contribut
 import { grossDellSalesUSD, initialDellPlan, previousDellSaleMonth, validDellAmount } from "./lib/contributionDell.js";
 import AccumulatedInvestmentCard, { GrowthTooltip } from "./AccumulatedInvestmentCard.jsx";
 import { buildContributionHistory } from "./lib/contributionHistory.js";
+import { apiFetch } from "./lib/apiClient.js";
+import { useHistoricalFx } from "./lib/useHistoricalFx.js";
 import {
+  pendingContributionMonths,
   computeMonthlyInvested,
   computeHalfInvested,
   contributionRollover,
@@ -39,15 +42,14 @@ const T = {
   border: "#222831",
   borderSoft: "#1a1e25",
   text: "#ece8e0",
-  textDim: "#8a8f99",
-  textFaint: "#5a5f69",
+  textDim: "#abb2bd",
+  textFaint: "#9097a3",
   gold: "#c9a961",
   goldDim: "#7a6840",
   green: "#7dd3a4",
   red: "#e88c8c",
 };
 
-const LS_REALIZADO = "aporteRealizado"; // kept only to clean up on mount
 
 const DEFAULT_CONFIG = {
   monthlyFixed: "",
@@ -65,7 +67,7 @@ const INPUT_STYLE = {
   padding: "5px 8px",
   width: 100,
   textAlign: "right",
-  outline: "none",
+  outlineOffset: 2,
 };
 
 const DATE_INPUT_STYLE = {
@@ -76,7 +78,7 @@ const DATE_INPUT_STYLE = {
   fontFamily: FONT_MONO,
   fontSize: 12,
   padding: "5px 8px",
-  outline: "none",
+  outlineOffset: 2,
   colorScheme: "dark",
   flex: 1,
   minWidth: 0,
@@ -85,13 +87,6 @@ const DATE_INPUT_STYLE = {
 const PERIOD_OPTIONS = ["Month", "Quarter", "Half", "Year"];
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-function authHeaders(auth) {
-  const h = {};
-  if (auth?.googleToken) h["x-google-token"] = auth.googleToken;
-  if (auth?.password) h["x-app-password"] = auth.password;
-  return h;
-}
 
 // Local (not UTC) "today" as YYYY-MM-DD — UTC rolls over hours before local
 // midnight for negative-offset timezones (US Central, Brazil, etc), which was
@@ -103,7 +98,7 @@ function localTodayISO(d = new Date()) {
 }
 
 async function fetchTransactions(auth) {
-  const res = await fetch("/api/transactions", { headers: authHeaders(auth) });
+  const res = await apiFetch("/api/transactions");
   if (res.status === 401) {
     const err = new Error("Unauthorized");
     err.code = 401;
@@ -125,7 +120,7 @@ async function fetchTransactions(auth) {
 }
 
 async function fetchContributionsHistory(auth) {
-  const res = await fetch("/api/contributions-history", { headers: authHeaders(auth) });
+  const res = await apiFetch("/api/contributions-history");
   if (res.status === 401) {
     const err = new Error("Unauthorized");
     err.code = 401;
@@ -144,9 +139,9 @@ async function fetchContributionsHistory(auth) {
 }
 
 async function putContributionsSnapshot(auth, month, snapshot, reconcileInvested, expectedPlanRevision) {
-  const res = await fetch("/api/contributions-history", {
+  const res = await apiFetch("/api/contributions-history", {
     method: "PUT",
-    headers: { "Content-Type": "application/json", ...authHeaders(auth) },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ month, snapshot, reconcileInvested, expectedPlanRevision }),
   });
   if (!res.ok) throw Object.assign(new Error(`Error ${res.status}`), { code: res.status });
@@ -478,7 +473,7 @@ function MonthlyFixedRow({ value, prevMonthValue, valuesHidden, onSave }) {
           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
             <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.textFaint }}>$</span>
             <input
-              type="number"
+              type={valuesHidden ? "password" : "number"}
               inputMode="decimal"
               min="0"
               step="0.01"
@@ -548,7 +543,7 @@ function DellPlanRow({ value, sourceMonth, valuesHidden, onSave, loadError, save
       {value === null ? <span style={{ fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>{loadError ? "Unavailable" : "Loading…"}</span> :
         editing ? <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
           <span style={{ color: T.textFaint }}>$</span>
-          <input aria-label="DELL sale amount" type="number" inputMode="decimal" min="0" step="0.01" value={draft}
+          <input aria-label="DELL sale amount" type={valuesHidden ? "password" : "number"} inputMode="decimal" min="0" step="0.01" value={draft}
             onChange={e => { setDraft(e.target.value); setError(null); }} autoFocus
             onKeyDown={e => { if (e.key === "Enter") save(); if (e.key === "Escape") { setEditing(false); setError(null); } }}
             style={{ ...INPUT_STYLE, width: 90 }} />
@@ -582,7 +577,7 @@ export default function Contributions(props) {
 
 // ── Main component ────────────────────────────────────────────────────────────
 
-function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate }) {
+function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
   const [config, setConfig] = useState(DEFAULT_CONFIG);
   const [day, setDay] = useState(() => Number(localContributionDate().slice(-2)));
 
@@ -656,14 +651,14 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
   const [newExtraLabel, setNewExtraLabel] = useState("");
   const [newExtraValue, setNewExtraValue] = useState("");
 
-  const usdBrlRate = useMemo(() => {
-    if (liveUsdBrlRate > 0) return liveUsdBrlRate;
-    const v = parseFloat(localStorage.getItem("usdBrlRate"));
-    return isFinite(v) && v > 0 ? v : 5.7;
-  }, [liveUsdBrlRate]);
+  const fx = useHistoricalFx(auth, transactions, !txLoading, onAuthFail);
+  const usdBrlRate = fx.rates;
+  const pendingMonths = useMemo(() => pendingContributionMonths(transactions, usdBrlRate),
+    [transactions, usdBrlRate]);
+  const historyPending = pendingMonths.size > 0;
 
   useEffect(() => {
-    localStorage.removeItem(LS_REALIZADO);
+
     loadCapacity();
     fetchTransactions(auth)
       .then(({ transactions: txs, bondIncome: bi }) => {
@@ -720,6 +715,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
     return grossDellSalesUSD(transactions, dellSaleMonth, usdBrlRate);
   }, [dellSaleMonth, manualDellSale, txLoading, txError, transactions, usdBrlRate]);
 
+  const monthPending = pendingMonths.has(month) || (!!dellSaleMonth && dellSale === null && !txLoading && !txError);
   const planTotal = useMemo(() => {
     const fixed = parseFloat(config.monthlyFixed) || 0;
     const extrasSum = (config.extras || []).reduce(
@@ -756,7 +752,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
   // fields stay untouched and no missing month is invented. The same single
   // read-modify-write also keeps capacityHistory in sync for immediate display.
   useEffect(() => {
-    if (!capacityLoaded || txLoading || txError || divLastMonth === null || dellSale === null || month !== currentMonthKey()) return;
+    if (!capacityLoaded || txLoading || txError || monthPending || fx.loading || divLastMonth === null || dellSale === null || month !== currentMonthKey()) return;
     const snapshot = {
       monthlyFixed: parseFloat(config.monthlyFixed) || 0,
       dividends: divLastMonth,
@@ -778,7 +774,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
     );
     const reconcileInvested = Object.fromEntries(
       Object.entries(reconciled)
-        .filter(([key]) => /^\d{4}-\d{2}$/.test(key))
+        .filter(([key]) => /^\d{4}-\d{2}$/.test(key) && !pendingMonths.has(key))
         .map(([key, value]) => [key, value.invested])
     );
     setCapacityHistory({
@@ -823,6 +819,9 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
     half1Auto,
     half2Auto,
     saveRetry,
+    usdBrlRate,
+    monthPending,
+    fx.loading,
   ]);
 
   // Months sorted most-recent first for the capacity table.
@@ -835,8 +834,8 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
   }, [capacityHistory]);
 
   const chartData = useMemo(
-    () => buildContributionHistory(transactions, usdBrlRate, groupBy, fromDate, toDate, localTodayISO()),
-    [transactions, usdBrlRate, groupBy, fromDate, toDate]
+    () => historyPending ? [] : buildContributionHistory(transactions, usdBrlRate, groupBy, fromDate, toDate, localTodayISO()),
+    [transactions, usdBrlRate, groupBy, fromDate, toDate, historyPending]
   );
   const hasChartData = chartData.some((d) => d.value > 0);
 
@@ -863,9 +862,20 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
 
   return (
     <div style={{ paddingBottom: 40 }}>
+      {transactions.some(tx => tx.currency === "BRL") && (
+        <div role="status" style={{ color: fx.missing.length ? T.gold : T.textDim, fontSize: 12, lineHeight: 1.6, marginBottom: 12 }}>
+          USD conversion uses the execution rate or Frankfurter’s reference on the trade date.
+          {fx.loading ? " Loading rates…" : fx.missing.length > 0 && <>
+            {" "}FX pending for {fx.missing.length} date{fx.missing.length === 1 ? "" : "s"} starting {fx.missing[0]}.
+            {monthPending && " This month’s changes are unsaved until rates are available."}
+            {historyPending && " Prior snapshots are preserved for affected months."}
+            <button type="button" onClick={fx.retry} style={{ marginLeft: 8 }}>Retry FX</button>
+          </>}
+        </div>
+      )}
       <div style={{ display: windowWidth >= 768 ? "flex" : "block", gap: 16, alignItems: "flex-start" }}>
       {/* ── Monthly Plan ── */}
-      <section style={{ ...cardStyle, flex: windowWidth >= 768 ? "3 1 0" : undefined }}>
+      <section style={{ ...cardStyle, minWidth: 0, flex: windowWidth >= 768 ? "3 1 0" : undefined }}>
         <div style={goldAccent} />
         <CardToggle
           label="Monthly Plan"
@@ -928,7 +938,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
                   borderBottom: `1px solid ${T.borderSoft}`,
                 }}
               >
-                <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.textDim, flex: 1 }}>
+                <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: T.textDim, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                   {extra.label}
                 </span>
                 <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
@@ -936,6 +946,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
                     {fmtUSD(Number(extra.value) || 0, valuesHidden)}
                   </span>
                   <button
+                    type="button" aria-label={`Remove ${extra.label}`}
                     onClick={() => removeExtra(i)}
                     style={{
                       background: "none",
@@ -954,15 +965,16 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
             ))}
 
             {/* Add extra row */}
-            <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto minmax(65px,90px) auto", gap: 8, alignItems: "center", marginTop: 10 }}>
               <input
+                aria-label="Extra label"
                 type="text"
                 value={newExtraLabel}
                 onChange={(e) => setNewExtraLabel(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") addExtra(); }}
                 placeholder="Extra label…"
                 style={{
-                  flex: 1,
+                  gridColumn: windowWidth < 480 ? "1 / -1" : "auto", minWidth: 0,
                   background: T.cardElev,
                   border: `1px solid ${T.border}`,
                   borderRadius: 4,
@@ -970,12 +982,13 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
                   fontFamily: FONT_BODY,
                   fontSize: 12,
                   padding: "5px 8px",
-                  outline: "none",
+                  outlineOffset: 2,
                 }}
               />
-              <span style={{ fontFamily: FONT_MONO, fontSize: 12, color: T.textFaint }}>$</span>
+              <span style={{ gridColumn: windowWidth < 480 ? "2" : "auto", fontFamily: FONT_MONO, fontSize: 12, color: T.textFaint }}>$</span>
               <input
-                type="number"
+                aria-label="Extra amount in USD"
+                type={valuesHidden ? "password" : "number"}
                 inputMode="decimal"
                 min="0"
                 step="0.01"
@@ -983,10 +996,11 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
                 onChange={(e) => setNewExtraValue(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") addExtra(); }}
                 placeholder="0"
-                style={{ ...INPUT_STYLE, width: 90 }}
+                style={{ ...INPUT_STYLE, width: "100%", minWidth: 0, boxSizing: "border-box" }}
               />
               <button
-                onClick={addExtra}
+                type="button"
+                onClick={addExtra} className="extra-add"
                 style={{
                   background: T.goldDim,
                   border: "none",
@@ -1064,7 +1078,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
       </section>
 
       {/* ── This Month (Track) ── */}
-      <section style={{ ...cardStyle, flex: windowWidth >= 768 ? "2 1 0" : undefined, marginTop: windowWidth >= 768 ? 0 : 16 }}>
+      <section style={{ ...cardStyle, minWidth: 0, flex: windowWidth >= 768 ? "2 1 0" : undefined, marginTop: windowWidth >= 768 ? 0 : 16 }}>
         <div style={goldAccent} />
         <CardToggle
           label="This Month"
@@ -1072,7 +1086,8 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
           open={realizadoOpen}
           onToggle={() => setRealizadoOpen((v) => !v)}
         />
-        {realizadoOpen && (
+        {realizadoOpen && monthPending && <div role="status" style={{ padding: "0 20px 20px", color: T.gold }}>This month’s progress is pending historical FX.</div>}
+        {realizadoOpen && !monthPending && (
           <div style={{ padding: "0 20px 20px" }}>
             {[1, 2].map((half) => {
               const invested = half === 1 ? half1Auto : half2Auto;
@@ -1317,7 +1332,8 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
               </div>
             )}
 
-            {!txLoading && !txError && !hasChartData && (
+            {historyPending && <div role="status" style={{ color: T.gold }}>Contribution history is pending historical FX.</div>}
+            {!txLoading && !txError && !historyPending && !hasChartData && (
               <div style={{ textAlign: "center", padding: "40px 0", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
                 No buy transactions recorded yet
               </div>
@@ -1362,7 +1378,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
       </section>
 
       <AccumulatedInvestmentCard transactions={transactions} usdBrlRate={usdBrlRate}
-        valuesHidden={valuesHidden} loading={txLoading} error={txError} today={localTodayISO()}
+        valuesHidden={valuesHidden} loading={txLoading || fx.loading} error={txError || (historyPending ? "Accumulated investment is pending historical FX." : null)} today={localTodayISO()}
         theme={T} fontMono={FONT_MONO} cardStyle={cardStyle}
         goldAccent={goldAccent} CardToggle={CardToggle}
         dateInputStyle={DATE_INPUT_STYLE} />
@@ -1459,7 +1475,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month, liveUsdBrlRate
                               letterSpacing: "0.04em",
                             }}
                           >
-                            {monthKeyLabel(row.month)}
+                            {monthKeyLabel(row.month)}{pendingMonths.has(row.month) && " · FX pending"}
                           </td>
                           <td style={{ ...tdBase, color: T.textDim }}>
                             {dash(row.monthlyFixed)}

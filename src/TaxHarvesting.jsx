@@ -6,7 +6,7 @@ import { groupHarvestCandidates } from "./lib/taxHarvest.js";
 
 const T = {
   bg: "#0b0d10", card: "#13161b", cardElev: "#191d24", border: "#222831",
-  borderSoft: "#1a1e25", text: "#ece8e0", textDim: "#8a8f99", textFaint: "#5a5f69",
+  borderSoft: "#1a1e25", text: "#ece8e0", textDim: "#8a8f99", textFaint: "#8a8f99",
   gold: "#c9a961", green: "#7dd3a4", red: "#e88c8c",
 };
 const MONO = "'JetBrains Mono', monospace";
@@ -48,7 +48,7 @@ export function TaxLotList({ lots = [], valuesHidden = false, compact = false })
         <button type="button" aria-expanded={open} aria-label={`Lot ${lot.ticker} ${lot.date}, cost details`} onClick={() => setExpanded(open ? null : lot.buyId)}
           style={{ ...emptyButton, width: "100%", display: "grid", gridTemplateColumns: compact ? "minmax(0,1fr)" : "minmax(76px,1fr) 40px minmax(132px,1fr)", gap: compact ? 3 : 12, alignItems: "center", padding: "7px 0", textAlign: "left", minHeight: 36 }}>
           <span style={{ color: T.textDim, fontSize: 10, whiteSpace: "nowrap" }}>{lot.date}</span>
-          <span style={{ color: T.text, textAlign: compact ? "left" : "center", overflowWrap: "anywhere" }}>{compact ? "Qty " : ""}{quantity(lot.qty)}</span>
+          <span style={{ color: T.text, textAlign: compact ? "left" : "center", overflowWrap: "anywhere" }}>{compact ? "Qty " : ""}{valuesHidden ? "••••" : quantity(lot.qty)}</span>
           <span style={{ color, display: "inline-flex", alignItems: "baseline", justifyContent: compact ? "flex-start" : "flex-end", gap: 6, whiteSpace: "nowrap" }}>
             <span>{money(pnl, lot.currency, valuesHidden, true)}</span>
             <span style={{ fontSize: 10 }}>{percent(lot.gainLossPct, valuesHidden)}</span>

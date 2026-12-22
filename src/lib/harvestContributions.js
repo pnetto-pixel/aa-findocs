@@ -1,4 +1,5 @@
 import { isEligibleHarvestSale, linkedHarvestSaleIds } from './taxLinkGuards.js';
+import { transactionRate } from './historicalFx.js';
 
 // Match explicitly linked repurchases against actual net sale proceeds. Values
 // are matched in the transaction currency before converting to the app's USD
@@ -11,7 +12,8 @@ export function harvestContributionAdjustments(transactions, usdBrlRate) {
     if (tx.side !== 'sell' || tx.harvestSale !== true || !tx.id || sales.has(tx.id)) continue;
     const proceeds = Math.max(0, (Number(tx.qty) || 0) * (Number(tx.price) || 0) - (Number(tx.fee) || 0));
     sales.set(tx.id, { tx, remaining: proceeds });
-    netSaleUSD.set(tx, tx.currency === 'BRL' && usdBrlRate > 0 ? proceeds / usdBrlRate : proceeds);
+    const rate = transactionRate(tx, usdBrlRate);
+    if (rate) netSaleUSD.set(tx, proceeds / rate);
   }
   const deductions = new Map();
   const saleMatches = new Map();
@@ -23,7 +25,7 @@ export function harvestContributionAdjustments(transactions, usdBrlRate) {
       .filter(sale => isEligibleHarvestSale(tx, sale?.tx))
       .sort((a, b) => a.tx.date.localeCompare(b.tx.date));
     let remainingCost = Math.max(0, (Number(tx.qty) || 0) * (Number(tx.price) || 0) + (Number(tx.fee) || 0));
-    const rate = tx.currency === 'BRL' && usdBrlRate > 0 ? usdBrlRate : 1;
+    const rate = transactionRate(tx, usdBrlRate);
     let funded = 0;
     for (const sale of linkedSales) {
       if (remainingCost <= 0) break;
@@ -33,10 +35,11 @@ export function harvestContributionAdjustments(transactions, usdBrlRate) {
       remainingCost -= matched;
       funded += matched;
       const matches = saleMatches.get(sale.tx) || [];
-      matches.push({ buy: tx, amount: matched / rate });
+      const saleRate = transactionRate(sale.tx, usdBrlRate);
+      if (saleRate) matches.push({ buy: tx, amount: matched / saleRate });
       saleMatches.set(sale.tx, matches);
     }
-    if (funded > 0) deductions.set(tx, funded / rate);
+    if (funded > 0 && rate) deductions.set(tx, funded / rate);
   }
   return { deductions, saleMatches, netSaleUSD };
 }

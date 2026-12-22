@@ -1,5 +1,7 @@
 # Plano — Item 38: Automação de export Fidelity
 
+> **Documento histórico substituído pelo [feed SimpleFin](simplefin-fidelity-feed.md).** O aplicativo atual dispensou a automação de navegador. Não execute este procedimento para ativar a integração atual.
+
 > Status: **PLANO** (nada implementado). Pesquisa feita em 12/jun/2026 numa session Claude Code
 > com acesso ao Gmail do Pedro (MCP) e à web. Fatos verificados estão marcados ✅; hipóteses, ⚠️.
 

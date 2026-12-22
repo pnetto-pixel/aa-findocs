@@ -1,3 +1,5 @@
+import { transactionRate } from "./historicalFx.js";
+
 // The transition month used cash. Preserve its saved manual value, including zero.
 export function previousDellSaleMonth(planMonth) {
   if (planMonth < "2026-12") return null;
@@ -14,7 +16,9 @@ export function grossDellSalesUSD(transactions, saleMonth, usdBrlRate) {
     const price = Number(tx.price);
     if (!(qty > 0 && price > 0) || !Number.isFinite(qty * price)) continue;
     const gross = qty * price;
-    total += tx.currency === "BRL" ? gross / usdBrlRate : gross;
+    const rate = transactionRate(tx, usdBrlRate);
+    if (!rate) return null;
+    total += gross / rate;
   }
   return total;
 }
