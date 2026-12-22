@@ -4,7 +4,7 @@ import InfoDialog from "./InfoDialog.jsx";
 
 const tabs = [
   ["dashboard", "Holdings", Wallet],
-  ["dividends", "Dividends", Coins],
+  ["dividends", "Dividends", Coins, "Div."],
   ["performance", "Performance", LineChart, "Perf."],
   ["transactions", "Transactions", ArrowLeftRight, "Trades"],
   ["aporte", "Contributions", CalendarDays, "Contrib."],
@@ -16,9 +16,12 @@ export function MobileNav({view,navigate}) {
   return <>
     <nav className="mobile-nav" aria-label="Portfolio">
       {tabs.map(([id,name,Icon,short])=>
-        <button key={id} className={id==="performance"?"performance-tab":undefined} aria-label={name} aria-current={view===id?"page":undefined} onClick={()=>navigate(id)}>
+        <button key={id} data-tab={id} aria-label={name} aria-current={view===id?"page":undefined} onClick={()=>navigate(id)}>
           <Icon size={19} aria-hidden="true"/>
-          {short ? <><span className="tab-full">{name}</span><span className="tab-short">{short}</span></> : name}
+          <span className="tab-caption">
+            <span className={short ? "tab-full" : undefined}>{name}</span>
+            {short && <span className="tab-short">{short}</span>}
+          </span>
         </button>)}
       <button className="mobile-more" aria-label="More" aria-haspopup="dialog" aria-expanded={more}
       aria-current={extra.some(([id])=>id===view)?"page":undefined} onClick={()=>setMore(true)}>

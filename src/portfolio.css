@@ -28,7 +28,9 @@
   .account-tools {flex-wrap:wrap;align-items:center; justify-content:end}
   .account-tools button {min-width:44px;min-height:44px;justify-content:center}
   .mobile-nav {position:fixed;z-index:50;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 44px; padding:2px env(safe-area-inset-right) calc(3px + env(safe-area-inset-bottom)) env(safe-area-inset-left);background:#13161b;border-top:1px solid #313741}
-  .mobile-nav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:60px;padding:4px 1px;background:none;border:0;color:#a3a9b2;font:600 clamp(10px,2.6vw,13px) 'Manrope',system-ui,sans-serif;min-width:0;white-space:nowrap}
+  .mobile-nav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:60px;padding:4px 1px;background:none;border:0;color:#a3a9b2;font:600 clamp(10px,2.5vw,13px) 'Manrope',Arial,sans-serif;min-width:0}
+  .mobile-nav svg {flex:none}
+  .mobile-nav .tab-caption {max-width:100%;line-height:1.15;overflow-wrap:anywhere}
   .mobile-nav [aria-current],.more-list [aria-current] {color:#e0bd78;background:#c9a9610c;box-shadow:inset 0 2px #c9a961}
   .panel {padding:12px}
   .app-shell [style*="font-size: 9px"] {font-size:11px!important}
@@ -51,9 +53,13 @@
   .mobile-nav .tab-full {display:none}
   .mobile-nav .tab-short {display:inline}
 }
-@media(min-width:400px) and (max-width:540px) {
-  .mobile-nav .performance-tab .tab-full {display:inline}
-  .mobile-nav .performance-tab .tab-short {display:none}
+@media(min-width:350px) and (max-width:540px) {
+  .mobile-nav [data-tab=dividends] .tab-full {display:inline}
+  .mobile-nav [data-tab=dividends] .tab-short {display:none}
+}
+@media(min-width:480px) and (max-width:540px) {
+  .mobile-nav [data-tab=performance] .tab-full {display:inline}
+  .mobile-nav [data-tab=performance] .tab-short {display:none}
 }
 .transaction-actions,.backup-actions {display:flex;gap:8px;flex-wrap:nowrap}
 .transaction-actions {margin-bottom:14px}

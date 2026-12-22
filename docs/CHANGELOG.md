@@ -2,6 +2,10 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.35.2 · 22 de dezembro de 2026
+
+- Ajusta os rótulos da barra inferior para caber em telas estreitas mesmo com fontes de substituição.
+
 ## v1.35.1 · 22 de dezembro de 2026
 
 - Alinha o ícone da nuvem aos controles da conta e reorganiza a barra inferior do iPhone.
