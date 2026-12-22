@@ -1,8 +1,14 @@
 # CONTEXT.md — aa-findocs
 
+## v1.35.1 · Controles e filtros
+
+No celular, Events e Planning ficam nos três pontos verticais no fim da barra inferior. Performance concentra a cobertura, as listas de dados ausentes e o estado da renda no ícone de informação.
+
+Os seletores de filtro usam o mesmo componente. A lista de tickers abre com cada classe recolhida. A caixa ao lado da classe inclui ou exclui todos os seus tickers. Quando um ticker mudou de classe no histórico disponível, a lista usa a classificação mais recente desse conjunto de dados. Em Performance, o botão Apply filters atualiza os gráficos depois da seleção.
+
 ## v1.35.0 · Navegação, arquivos e conciliação
 
-A barra inferior tem cinco destinos. Events e Planning ficam em **More**, ao lado do título. O topo no celular soma espaço à área segura do dispositivo. O resumo de Holdings contém o valor e a meta. Uma avaliação incompleta ainda exibe um alerta e suspende o histórico mensal. A lista de ordens do Rebalance continua usando as mesmas regras de orçamento e arredondamento.
+A v1.35.0 introduziu cinco destinos na barra inferior e abriu Events e Planning por **More** ao lado do título. O topo no celular soma espaço à área segura do dispositivo. O resumo de Holdings contém o valor e a meta. Uma avaliação incompleta ainda exibe um alerta e suspende o histórico mensal. A lista de ordens do Rebalance continua usando as mesmas regras de orçamento e arredondamento.
 
 A versão anterior passou a usar a conta da corretora na identidade do pagamento. Registros do SimpleFin aprovados antes disso podiam ter apenas o ID do lançamento. `reconcileIncome` considera os IDs da fila, do histórico e do lote recebido. A associação de um ID antigo a uma conta única ocorre em memória. Quando falta o ID do provedor, só uma correspondência individual por data, ativo, tipo, moeda e valor pode dispensar a revisão. Coincidências ambíguas permanecem pendentes e desmarcadas. O servidor filtra também a fila antiga na leitura, sem modificar o histórico.
 

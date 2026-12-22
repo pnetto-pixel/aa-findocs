@@ -1,13 +1,13 @@
 import {useState} from "react";
-import { Wallet, ArrowLeftRight, CalendarDays, MoreHorizontal, LineChart, Coins } from "lucide-react";
+import { Wallet, ArrowLeftRight, CalendarDays, MoreVertical, LineChart, Coins } from "lucide-react";
 import InfoDialog from "./InfoDialog.jsx";
 
 const tabs = [
   ["dashboard", "Holdings", Wallet],
-  ["transactions", "Transactions", ArrowLeftRight, "Trades"],
-  ["aporte", "Contributions", CalendarDays, "Contrib."],
   ["dividends", "Dividends", Coins],
   ["performance", "Performance", LineChart, "Perf."],
+  ["transactions", "Transactions", ArrowLeftRight, "Trades"],
+  ["aporte", "Contributions", CalendarDays, "Contrib."],
 ];
 const extra = [["events", "Events"], ["planning", "Planning"]];
 
@@ -16,15 +16,15 @@ export function MobileNav({view,navigate}) {
   return <>
     <nav className="mobile-nav" aria-label="Portfolio">
       {tabs.map(([id,name,Icon,short])=>
-        <button key={id} aria-label={name} aria-current={view===id?"page":undefined} onClick={()=>navigate(id)}>
+        <button key={id} className={id==="performance"?"performance-tab":undefined} aria-label={name} aria-current={view===id?"page":undefined} onClick={()=>navigate(id)}>
           <Icon size={19} aria-hidden="true"/>
           {short ? <><span className="tab-full">{name}</span><span className="tab-short">{short}</span></> : name}
         </button>)}
-    </nav>
-    <button className="mobile-more" aria-label="More" aria-haspopup="dialog" aria-expanded={more}
+      <button className="mobile-more" aria-label="More" aria-haspopup="dialog" aria-expanded={more}
       aria-current={extra.some(([id])=>id===view)?"page":undefined} onClick={()=>setMore(true)}>
-      <MoreHorizontal size={22}/>
-    </button>
+        <MoreVertical size={22} aria-hidden="true"/>
+      </button>
+    </nav>
     {more && <InfoDialog title="More" onClose={()=>setMore(false)}>
       <div className="more-list">{extra.map(([id,name])=><button key={id} aria-current={view===id?"page":undefined}
         onClick={()=>{setMore(false); navigate(id);}}>{name}</button>)}</div>

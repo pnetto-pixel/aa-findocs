@@ -1,3 +1,4 @@
+import { FilterButton, FilterOptions, groupTickers, SortFilterPanel } from "./PortfolioFilters.jsx";
 import InfoDialog from "./InfoDialog.jsx";
 import { mergeLedger } from "./lib/mergeLedger.js";
 import { transactionSummary, tradeCurrency } from "./lib/transactionSummary.js";
@@ -11,7 +12,6 @@ import InfoHelp from "./InfoHelp.jsx";
 // Bulk paste + CSV upload land in 1C.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Plus, Trash2, Pencil, X, Check, Upload, Download, AlertCircle, ChevronDown, ChevronRight, RefreshCw, Link2 } from "lucide-react";
 import DateMonthPicker from "./DateMonthPicker.jsx";
 import TaxTransactionEditor from "./TaxTransactionEditor.jsx";
@@ -744,7 +744,6 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
 // without breaking the "empty Set = all selected" invariant used everywhere
 // else (isFiltered, visible filtering, etc). Never collides with real data
 // since it's not a valid side/ticker/assetClass value.
-const FILTER_NONE_SENTINEL = "\u0000__none__\u0000";
 
 // HeaderPopover: unified sort + filter popover anchored to a header cell.
 // - Always shows sort buttons (asc/desc).
@@ -753,273 +752,18 @@ const FILTER_NONE_SENTINEL = "\u0000__none__\u0000";
 // Rendered via a portal into document.body so it can't be clipped by the
 // ScrollHintTable's `overflow-x: auto` ancestor (iOS Safari clips
 // `position: fixed` descendants of scrollable containers).
-function HeaderPopover({
-  anchor,
-  anchorCol,
-  onClose,
-  // sort
-  sortDir, // "asc" | "desc"
-  onSort,
-  // filter
-  filterable,
-  options, // cascaded options (subset filtered by all OTHER columns) — what's rendered
-  fullOptions, // complete, uncascaded list for this column — used to build "next"
-  selected,
-  onChange,
-  optionLabel,
-  // date filter (multi-select months). dateMonths is a Set<"YYYY-MM">; a non-null
-  // value (even empty) marks this as the date column and renders the picker.
-  dateMonths,
-  setDateMonths,
-  // date options: Map<year(number), Set<month(number 1-based)>>
-  dateOptions,
-}) {
-  const ref = useRef(null);
-  const isDateFilter = !!dateMonths;
-
-  useEffect(() => {
-    function handle(e) {
-      if (ref.current && !ref.current.contains(e.target)) {
-        // Don't close here if the mousedown/touchstart landed on a header
-        // toggle button (including the one that's currently open): that
-        // button's own onClick already handles opening/closing it, and
-        // fires right after this listener on the same gesture. If we close
-        // here too, the button's onClick then sees openCol already null and
-        // reopens the popover — same click that should close it instead
-        // re-opens it. Let the button's toggle logic be the sole decider
-        // for clicks on header cells; this listener only handles clicks
-        // truly outside the header/popover.
-        if (e.target.closest && e.target.closest("[data-col-header]")) return;
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handle);
-    document.addEventListener("touchstart", handle);
-    return () => {
-      document.removeEventListener("mousedown", handle);
-      document.removeEventListener("touchstart", handle);
-    };
-  }, [onClose]);
-
-  // Resolve the anchor node defensively: if the stored node got detached from
-  // the DOM (e.g. a stale reference from before a remount), fall back to
-  // looking it up by its stable data attribute.
-  let resolvedAnchor = anchor && anchor.isConnected ? anchor : null;
-  if (!resolvedAnchor && anchorCol && typeof document !== "undefined") {
-    resolvedAnchor = document.querySelector('[data-col-header="' + anchorCol + '"]');
-  }
-
-  if (!resolvedAnchor || typeof document === "undefined") return null;
-
-  const rect = resolvedAnchor.getBoundingClientRect();
-  const POPOVER_W = Math.min(240, window.innerWidth - 16);
-  const top = rect.bottom + 4;
-  const left = Math.max(8, Math.min(rect.left, window.innerWidth - POPOVER_W - 8));
-  const maxHeight = Math.max(120, window.innerHeight - top - 8);
-  const style = {
-    position: "fixed",
-    top,
-    left,
-    zIndex: 50,
-    width: POPOVER_W,
-  };
-
-  const sectionLabel = {
-    fontFamily: FONT_MONO,
-    fontSize: 9,
-    letterSpacing: "0.2em",
-    color: T.textFaint,
-    textTransform: "uppercase",
-    marginBottom: 8,
-  };
-
-  function renderSortBtn({ dir, label }) {
-    const active = sortDir === dir;
-    return (
-      <button
-        key={dir}
-        onClick={() => onSort(dir)}
-        style={{
-          flex: 1,
-          background: active ? "rgba(201, 169, 97, 0.12)" : "transparent",
-          border: `1px solid ${active ? T.gold : T.border}`,
-          color: active ? T.gold : T.textDim,
-          padding: "8px 6px",
-          fontFamily: FONT_MONO,
-          fontSize: 10,
-          letterSpacing: "0.12em",
-          textTransform: "uppercase",
-          cursor: "pointer",
-        }}
-      >
-        {label}
-      </button>
-    );
-  }
-
-  // Build the "next" selected Set from the COMPLETE (uncascaded) option list,
-  // not the cascaded `options` currently on screen. Otherwise unchecking an
-  // item while another column's filter is narrowing this list would silently
-  // and permanently exclude values that aren't visible right now.
-  function toggleOption(opt) {
-    const full = fullOptions && fullOptions.length ? fullOptions : options;
-    const isAllImplicit = selected.size === 0;
-    const isChecked = isAllImplicit ? true : selected.has(opt);
-    let base;
-    if (isAllImplicit) {
-      base = new Set(full);
-    } else {
-      base = new Set(selected);
-      base.delete(FILTER_NONE_SENTINEL);
-    }
-    if (isChecked) base.delete(opt);
-    else base.add(opt);
-    if (base.size === 0) {
-      base = new Set([FILTER_NONE_SENTINEL]);
-    } else if (base.size === full.length && full.every((v) => base.has(v))) {
-      base = new Set();
-    }
-    onChange(base);
-  }
-
-  const popoverContent = (
-    <div
-      ref={ref}
-      style={{
-        ...style,
-        background: T.cardElev,
-        border: `1px solid ${T.border}`,
-        boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-        padding: 12,
-        maxHeight: Math.min(380, maxHeight),
-        overflowY: "auto",
-      }}
-    >
-      {/* Sort section */}
-      <div style={sectionLabel}>Sort</div>
-      <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        {renderSortBtn({ dir: "asc", label: "↑ Asc" })}
-        {renderSortBtn({ dir: "desc", label: "↓ Desc" })}
-      </div>
-
-      {/* Filter section — multi-select year/month picker */}
-      {filterable && isDateFilter && (
-        <>
-          <div
-            style={{
-              height: 1,
-              background: T.border,
-              marginBottom: 12,
-            }}
-          />
-          <div style={sectionLabel}>Filter by month</div>
-          <DateMonthPicker
-            dateOptions={dateOptions}
-            selectedMonths={dateMonths}
-            onChange={setDateMonths}
-            T={T}
-            FONT_MONO={FONT_MONO}
-          />
-        </>
-      )}
-
-      {filterable && !isDateFilter && (
-        <>
-          <div
-            style={{
-              height: 1,
-              background: T.border,
-              marginBottom: 12,
-            }}
-          />
-          <div style={sectionLabel}>Filter</div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-            <button
-              onClick={() => onChange(new Set())}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: T.gold,
-                fontFamily: FONT_MONO,
-                fontSize: 10,
-                letterSpacing: "0.15em",
-                textTransform: "uppercase",
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              All
-            </button>
-            <button
-              onClick={() => onChange(new Set([FILTER_NONE_SENTINEL]))}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: T.textDim,
-                fontFamily: FONT_MONO,
-                fontSize: 10,
-                letterSpacing: "0.15em",
-                textTransform: "uppercase",
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              None
-            </button>
-          </div>
-          {options.length === 0 && (
-            <div
-              style={{
-                fontFamily: FONT_MONO,
-                fontSize: 11,
-                color: T.textFaint,
-                padding: 8,
-              }}
-            >
-              No values
-            </div>
-          )}
-          {options.map((opt) => {
-            // Empty selected Set means "all selected" (no filter applied yet).
-            const checked = selected.size === 0 ? true : selected.has(opt);
-            return (
-              <label
-                key={opt}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "6px 4px",
-                  cursor: "pointer",
-                  fontFamily: FONT_MONO,
-                  fontSize: 12,
-                  color: T.text,
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggleOption(opt)}
-                  style={{ accentColor: T.gold }}
-                />
-                <span
-                  style={{
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {optionLabel ? optionLabel(opt) : opt}
-                </span>
-              </label>
-            );
-          })}
-        </>
-      )}
-    </div>
-  );
-
-  return createPortal(popoverContent, document.body);
+function HeaderPopover({ anchor, anchorCol, label, onClose, sortDir, onSort, options,
+  groups, fullOptions, selected, onChange, optionLabel, dateMonths, setDateMonths, dateOptions }) {
+  const resolvedAnchor = anchor?.isConnected ? anchor : document.querySelector('[data-col-header="' + anchorCol + '"]');
+  return <SortFilterPanel anchor={resolvedAnchor} label={label} onClose={onClose} sortDir={sortDir} onSort={onSort}>
+    {dateMonths && <>
+      <div className="filter-section-label">Filter by month</div>
+      <DateMonthPicker dateOptions={dateOptions} selectedMonths={dateMonths} onChange={setDateMonths}
+        T={T} FONT_MONO={FONT_MONO} />
+    </>}
+    {options && <FilterOptions options={options} groups={groups} fullOptions={fullOptions}
+      selected={selected} onChange={onChange} optionLabel={optionLabel} />}
+  </SortFilterPanel>;
 }
 
 // --- ScrollHintTable ---------------------------------------------------
@@ -1359,6 +1103,7 @@ function TransactionTable({
   const cascadeOptions = useMemo(() => {
     if (!openCol) return null;
     const excludeCol = openCol;
+    const tickerRows = [];
     const s = new Set();
     const t = new Set();
     const a = new Set();
@@ -1375,6 +1120,7 @@ function TransactionTable({
         continue;
       s.add(tx.side);
       t.add(tx.ticker);
+      tickerRows.push(tx);
       if (tx.assetClass) a.add(tx.assetClass);
       if (tx.date) {
         const m = tx.date.match(/^(\d{4})-(\d{2})/);
@@ -1389,6 +1135,7 @@ function TransactionTable({
     return {
       side: Array.from(s).sort(),
       ticker: Array.from(t).sort(),
+      tickerGroups: groupTickers(tickerRows),
       assetClass: Array.from(a).sort(),
       dateOptions: dateMap,
     };
@@ -1398,7 +1145,7 @@ function TransactionTable({
     if (col === "date") return filters.dateMonths.size > 0;
     const f = filters[col];
     if (!f) return false;
-    return f.size > 0 && f.size < allValues[col].length;
+    return f.size > 0;
   }
 
   const visible = useMemo(() => {
@@ -1570,33 +1317,14 @@ function TransactionTable({
           zIndex: 2,
         }}
       >
-        <button
-          data-col-header={col}
-          onClick={(e) => {
-            if (openCol === col) {
-              closePopover();
-            } else {
+        <FilterButton className="filter-column" data-col-header={col}
+          label={label} open={openCol === col} active={active}
+          onClick={event => {
+            if (openCol === col) closePopover();
+            else {
               setOpenCol(col);
-              setAnchor(e.currentTarget);
+              setAnchor(event.currentTarget);
             }
-          }}
-          title={`${label} — sort & filter`}
-          style={{
-            width: "100%",
-            background: "transparent",
-            border: "none",
-            color: active ? T.gold : T.textDim,
-            padding: "10px 6px",
-            fontFamily: FONT_MONO,
-            fontSize: 10,
-            letterSpacing: "0.12em",
-            textTransform: "uppercase",
-            textAlign: align,
-            cursor: "pointer",
-            display: "flex",
-            alignItems: "center",
-            gap: 4,
-            justifyContent: align === "right" ? "flex-end" : "flex-start",
           }}
         >
           {label}
@@ -1606,7 +1334,7 @@ function TransactionTable({
           {filtered && !sorted && (
             <span style={{ fontSize: 9, color: T.gold }}>•</span>
           )}
-        </button>
+        </FilterButton>
       </th>
     );
   }
@@ -1815,14 +1543,14 @@ function TransactionTable({
     {smallScreen && (
       <div style={{ display: "flex", flexWrap: "wrap", gap: 5, margin: "9px 0", font: "11px " + FONT_MONO }}>
         {compact && [["date", "Date"], ["ticker", "Ticker"], ["side", "Side"], ["assetClass", "Class"]].map(([col, label]) => (
-          <button key={col} data-col-header={col} aria-expanded={openCol === col} aria-label={"Sort and filter by " + label}
-            style={{ ...actionStyle, color: isFiltered(col) || sort.col === col ? T.gold : T.text }}
+          <FilterButton key={col} data-col-header={col} open={openCol === col} label={"Sort and filter by " + label}
+            active={isFiltered(col) || sort.col === col}
             onClick={event => {
               if (openCol === col) closePopover();
               else { setOpenCol(col); setAnchor(event.currentTarget); }
             }}>
             {label}{isFiltered(col) && " •"}{sort.col === col && (sort.dir === "asc" ? " ↑" : " ↓")}
-          </button>
+          </FilterButton>
         ))}
         <button style={{ ...actionStyle, marginLeft: "auto" }} disabled={!!editingId}
           onClick={() => { closePopover(); setShowTable(!showTable); }}>{compact ? "Table" : "List"}</button>
@@ -2295,11 +2023,12 @@ function TransactionTable({
             onClose={closePopover}
             sortDir={sortDirFor(openCol)}
             onSort={(dir) => setSortFor(openCol, dir)}
-            filterable={isFilterable}
+            label={({assetClass:"Class",ticker:"Ticker",side:"Side",date:"Date"})[openCol] || "Column"}
+            groups={openCol === "ticker" ? cascadeOptions?.tickerGroups : undefined}
             options={
               isFilterable && !isDateCol
                 ? (cascadeOptions && cascadeOptions[openCol]) || []
-                : []
+                : undefined
             }
             fullOptions={isFilterable && !isDateCol ? allValues[openCol] || [] : []}
             selected={isFilterable && !isDateCol ? filters[openCol] : new Set()}

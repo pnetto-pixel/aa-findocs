@@ -1,10 +1,11 @@
+import { MultiFilter } from "./PortfolioFilters.jsx";
 // src/TreemapCard.jsx — "Portfolio Map" treemap of holdings.
 // Lazy-loaded from App.jsx so recharts stays OUT of the main bundle (the
 // Holdings tab itself doesn't use recharts anywhere else).
 // Tile size = current USD value; tile color = day change (green/red) for
 // ticker-backed holdings with a previous close; neutral for manual holdings.
 
-import { useState, useMemo, useRef, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { Treemap, ResponsiveContainer, Tooltip } from "recharts";
 
 const FONT_MONO = "'JetBrains Mono', 'Geist Mono', monospace";
@@ -63,138 +64,6 @@ function fmtUSD(n) {
   }).format(n);
 }
 
-// Multi-select class filter as a single dropdown trigger (same pattern as
-// FilterMultiSelect in Dividends.jsx — duplicated locally per the project's
-// no-shared-UI-module convention).
-function ClassFilterDropdown({ options, selected, onChange }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handle(e) {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
-    }
-    document.addEventListener("mousedown", handle);
-    document.addEventListener("touchstart", handle);
-    return () => {
-      document.removeEventListener("mousedown", handle);
-      document.removeEventListener("touchstart", handle);
-    };
-  }, [open]);
-
-  const active = selected.size > 0;
-  const triggerText = active ? [...selected].sort().join(", ") : "All Classes";
-
-  return (
-    <div ref={ref} style={{ position: "relative", marginBottom: 12 }}>
-      <button
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          background: T.cardElev,
-          border: `1px solid ${active ? T.gold : T.border}`,
-          borderRadius: 4,
-          color: T.text,
-          fontFamily: FONT_MONO,
-          fontSize: 12,
-          padding: "6px 10px",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          maxWidth: 260,
-        }}
-      >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {triggerText}
-        </span>
-        <span style={{ color: T.textDim, fontSize: 9 }}>▾</span>
-      </button>
-      {open && (
-        <div
-          style={{
-            position: "absolute",
-            top: "calc(100% + 4px)",
-            left: 0,
-            zIndex: 50,
-            width: 220,
-            maxHeight: 280,
-            overflowY: "auto",
-            background: T.cardElev,
-            border: `1px solid ${T.border}`,
-            borderRadius: 4,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "8px 10px",
-              borderBottom: `1px solid ${T.border}`,
-              position: "sticky",
-              top: 0,
-              background: T.cardElev,
-            }}
-          >
-            <button
-              onClick={() => onChange(new Set())}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: T.gold,
-                fontFamily: FONT_MONO,
-                fontSize: 10,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              Clear
-            </button>
-            <button
-              onClick={() => setOpen(false)}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: T.textDim,
-                fontSize: 16,
-                lineHeight: 1,
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              ×
-            </button>
-          </div>
-          {options.map((opt) => (
-            <label
-              key={opt}
-              style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", cursor: "pointer", borderBottom: `1px solid ${T.border}` }}
-            >
-              <input
-                type="checkbox"
-                checked={selected.has(opt)}
-                onChange={() => {
-                  const next = new Set(selected);
-                  if (next.has(opt)) next.delete(opt);
-                  else next.add(opt);
-                  onChange(next);
-                }}
-                style={{ accentColor: T.gold }}
-              />
-              <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>{opt}</span>
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// Custom tile renderer — recharts spreads each datum's fields into props.
 function Tile(props) {
   const { x, y, width, height, name, dayPct } = props;
   if (width < 4 || height < 4 || !name) return null;
@@ -253,10 +122,9 @@ export default function TreemapCard({ holdings, isExDell, usdBrlRate, valuesHidd
     [allRows]
   );
 
-  const availableFilter = new Set(classes.filter(name => classFilter.has(name)));
-  const data = availableFilter.size === 0
+  const data = classFilter.size === 0
     ? allRows
-    : allRows.filter((d) => availableFilter.has(d.assetClass));
+    : allRows.filter((d) => classFilter.has(d.assetClass));
 
   if (allRows.length === 0) {
     return (
@@ -278,7 +146,7 @@ export default function TreemapCard({ holdings, isExDell, usdBrlRate, valuesHidd
   return (
     <>
       {classes.length > 1 && (
-        <ClassFilterDropdown options={classes} selected={availableFilter} onChange={setClassFilter} />
+        <MultiFilter label="Class" options={classes} selected={classFilter} onChange={setClassFilter} />
       )}
       {data.length === 0 ? (
         <div style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>

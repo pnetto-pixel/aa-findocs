@@ -1,3 +1,4 @@
+import { groupTickers, MultiFilter, NO_FILTER_MATCH } from "./PortfolioFilters.jsx";
 import { apiFetch } from "./lib/apiClient.js";
 import { useHistoricalFx } from "./lib/useHistoricalFx.js";
 import { transactionRate } from "./lib/historicalFx.js";
@@ -9,7 +10,7 @@ import InfoHelp from "./InfoHelp.jsx";
 // switches to a TWR % comparison chart.
 
 import { useEffect, useState, useMemo, useRef, Fragment } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, TrendingUp, BarChart2, Filter, Layers, Activity, Calendar, Wallet, PiggyBank } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, TrendingUp, BarChart2, Layers, Activity, Calendar, Wallet, PiggyBank } from "lucide-react";
 import {
   LineChart,
   Line,
@@ -558,90 +559,6 @@ function aggFromRows(rows) {
   return { totalCost, totalValue, totalGainLoss, gainLossPct, divTtmSum, totalDiv, yoc };
 }
 
-// Filter-only popover for the Ticker column header. Anchored to the clicked
-// filter icon (position: fixed, clamped to viewport). Independent of sort,
-// which stays on the header text click (handleSort).
-function TickerFilterPopover({ anchor, onClose, options, selected, onChange }) {
-  const ref = useRef(null);
-
-  useEffect(() => {
-    function handle(e) {
-      if (ref.current && !ref.current.contains(e.target) && !(anchor && anchor.contains(e.target))) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handle);
-    document.addEventListener("touchstart", handle);
-    return () => {
-      document.removeEventListener("mousedown", handle);
-      document.removeEventListener("touchstart", handle);
-    };
-  }, [onClose, anchor]);
-
-  const rect = anchor?.getBoundingClientRect();
-  const POPOVER_W = 180;
-  const posStyle = rect
-    ? {
-        position: "fixed",
-        top: rect.bottom + 4,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - POPOVER_W - 8)),
-        zIndex: 50,
-        width: POPOVER_W,
-      }
-    : { display: "none" };
-
-  return (
-    <div
-      ref={ref}
-      style={{
-        ...posStyle,
-        background: T.cardElev,
-        border: `1px solid ${T.border}`,
-        boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-        padding: 10,
-        maxHeight: 280,
-        overflowY: "auto",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-        <button
-          onClick={() => onChange(new Set(options))}
-          style={{ background: "transparent", border: "none", color: T.gold, fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.15em", textTransform: "uppercase", cursor: "pointer", padding: 0 }}
-        >
-          All
-        </button>
-        <button
-          onClick={() => onChange(new Set())}
-          style={{ background: "transparent", border: "none", color: T.textDim, fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.15em", textTransform: "uppercase", cursor: "pointer", padding: 0 }}
-        >
-          Clear
-        </button>
-      </div>
-      {options.map((opt) => (
-        <label key={opt} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={selected.has(opt)}
-            onChange={() => {
-              const next = new Set(selected);
-              next.has(opt) ? next.delete(opt) : next.add(opt);
-              onChange(next);
-            }}
-            style={{ accentColor: T.gold }}
-          />
-          <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>{opt}</span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
-// Wraps a horizontally-scrollable table with edge fades (always shown while
-// the content overflows) and a one-shot animated "Swipe" hint pill that
-// teaches the horizontal-scroll gesture. Fades are persistent; the pill
-// keeps bouncing to draw attention until the user actually scrolls
-// horizontally, then it's dismissed globally (localStorage flag, no
-// per-user scoping - low-risk UI preference).
 const SCROLL_HINT_SEEN_KEY = "scrollHintSeen";
 
 function ScrollHintTable({ children, style, leftFadeOffset = 0, fadeBg = T.card }) {
@@ -796,12 +713,7 @@ function PositionPerformanceTable({ rows, valuesHidden, open, onToggle }) {
   const [grouped, setGrouped] = useState(true);
   const [collapsedClasses, setCollapsedClasses] = useState(() => new Set());
   const [tickerFilter, setTickerFilter] = useState(() => new Set());
-  const [tickerFilterOpen, setTickerFilterOpen] = useState(false);
-  const tickerFilterIconRef = useRef(null);
-
-  // Ticker universe for the filter popover - always derived from the
-  // unfiltered rows so the popover lists every ticker, not just visible ones.
-  const allTickers = useMemo(() => [...new Set(rows.map((r) => r.ticker))].sort(), [rows]);
+  const tickerGroups = useMemo(() => groupTickers(rows), [rows]);
 
   const filteredRows = useMemo(
     () => (tickerFilter.size === 0 ? rows : rows.filter((r) => tickerFilter.has(r.ticker))),
@@ -1088,15 +1000,9 @@ function PositionPerformanceTable({ rows, valuesHidden, open, onToggle }) {
                       {col.label}
                       <span style={{ opacity: col.key === sortCol ? 0.9 : 0.35 }}>{sortIndicator(col.key)}</span>
                       {col.key === "ticker" && (
-                        <span
-                          ref={tickerFilterIconRef}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setTickerFilterOpen((v) => !v);
-                          }}
-                          style={{ display: "inline-flex", marginLeft: 6, verticalAlign: "middle", cursor: "pointer" }}
-                        >
-                          <Filter size={11} color={tickerFilter.size > 0 ? T.gold : T.textFaint} />
+                        <span className="position-ticker-filter">
+                          <MultiFilter label="Ticker" groups={tickerGroups} selected={tickerFilter}
+                            onChange={setTickerFilter} />
                         </span>
                       )}
                     </th>
@@ -1142,74 +1048,6 @@ function PositionPerformanceTable({ rows, valuesHidden, open, onToggle }) {
         </div>
       )}
 
-      {tickerFilterOpen && (
-        <TickerFilterPopover
-          anchor={tickerFilterIconRef.current}
-          onClose={() => setTickerFilterOpen(false)}
-          options={allTickers}
-          selected={tickerFilter}
-          onChange={setTickerFilter}
-        />
-      )}
-    </div>
-  );
-}
-
-// Multi-select filter chip: trigger button + TickerFilterPopover, deferring the
-// commit of the selection (and therefore any downstream refetch) until the
-// popover closes. The popover itself updates a local `draft` Set on every
-// checkbox click for instant visual feedback; `onCommit` only fires once, on
-// close, so callers don't refetch on every individual checkbox toggle.
-function FilterChip({ label, options, committed, onCommit }) {
-  const [open, setOpen] = useState(false);
-  const [draft, setDraft] = useState(committed);
-  const btnRef = useRef(null);
-
-  function handleOpen() {
-    setDraft(committed);
-    setOpen(true);
-  }
-
-  function handleClose() {
-    setOpen(false);
-    onCommit(draft);
-  }
-
-  const active = committed.size > 0;
-  const triggerText = active ? [...committed].sort().join(", ") : label;
-
-  return (
-    <div style={{ position: "relative" }}>
-      <button
-        ref={btnRef}
-        onClick={handleOpen}
-        style={{
-          background: T.cardElev,
-          border: `1px solid ${active ? T.gold : T.border}`,
-          borderRadius: 4,
-          color: T.text,
-          fontFamily: FONT_MONO,
-          fontSize: 12,
-          padding: "5px 10px",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          maxWidth: 170,
-        }}
-      >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{triggerText}</span>
-        <span style={{ color: T.textDim, fontSize: 9 }}>▾</span>
-      </button>
-      {open && (
-        <TickerFilterPopover
-          anchor={btnRef.current}
-          onClose={handleClose}
-          options={options}
-          selected={draft}
-          onChange={setDraft}
-        />
-      )}
     </div>
   );
 }
@@ -1331,7 +1169,7 @@ function CompositionLegend({ classList, colors, page, setPage, pageSize = 4 }) {
 
 // "Composition Evolution" card — stacked-area chart of asset-class weight
 // over time, normalized to 100% (recharts stackOffset="expand"). Has its own
-// independent Asset Class / Ticker filter (same FilterChip dropdown used by
+// independent Asset Class / Ticker filter (same MultiFilter dropdown used by
 // the Portfolio Performance & Net Worth card above), separate from that
 // card's filter chips — hiding a class here removes it from the underlying
 // data, so the stack renormalizes to 100% among whatever remains.
@@ -1477,17 +1315,17 @@ function CompositionCard({
                   used by the Portfolio Performance & Net Worth card above. */}
               {assetClassOptions.length > 0 && (
                 <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
-                  <FilterChip
-                    label="Asset Class"
+                  <MultiFilter
+                    label="Class"
                     options={assetClassOptions}
-                    committed={assetClassFilter}
-                    onCommit={onCommitAssetClassFilter}
+                    apply selected={assetClassFilter}
+                    onChange={onCommitAssetClassFilter}
                   />
-                  <FilterChip
+                  <MultiFilter
                     label="Ticker"
-                    options={tickerOptions}
-                    committed={tickerFilter}
-                    onCommit={onCommitTickerFilter}
+                    groups={tickerOptions}
+                    apply selected={tickerFilter}
+                    onChange={onCommitTickerFilter}
                   />
                   {filtersActive && (
                     <button
@@ -1789,7 +1627,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     const base = assetClassFilter.size === 0
       ? transactions
       : transactions.filter((tx) => assetClassFilter.has(tx.assetClass));
-    return [...new Set(base.map((tx) => tx.ticker?.toUpperCase()).filter(Boolean))].sort();
+    return groupTickers(base.map(tx => ({ ...tx, ticker: tx.ticker?.toUpperCase() })));
   }, [transactions, assetClassFilter]);
 
   // Include-filter semantics: empty set = everything included.
@@ -1825,7 +1663,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
   function commitAssetClassFilter(newSet) {
     setAssetClassFilter(newSet);
     setTickerFilter((prev) => {
-      if (prev.size === 0) return prev;
+      if (prev.size === 0 || prev.has(NO_FILTER_MATCH)) return prev;
       const allowed = new Set(
         transactions
           .filter((tx) => newSet.size === 0 || newSet.has(tx.assetClass))
@@ -1848,7 +1686,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     setIncludeDell(nextIncluded);
     // Relighting the toggle also restores Dell in an explicit ticker selection.
     if (nextIncluded && tickerFilter.size > 0 && !tickerFilter.has("DELL")) {
-      setTickerFilter(new Set([...tickerFilter, "DELL"]));
+      setTickerFilter(new Set([...tickerFilter].filter(t => t !== NO_FILTER_MATCH).concat("DELL")));
     }
   }
 
@@ -1865,7 +1703,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     const scoped = compAssetClassFilter.size === 0
       ? base
       : base.filter((tx) => compAssetClassFilter.has(tx.assetClass));
-    return [...new Set(scoped.map((tx) => tx.ticker?.toUpperCase()).filter(Boolean))].sort();
+    return groupTickers(scoped.map(tx => ({ ...tx, ticker: tx.ticker?.toUpperCase() })));
   }, [transactions, compAssetClassFilter]);
 
   const compFilteredTransactions = useMemo(
@@ -1882,7 +1720,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
   function commitCompAssetClassFilter(newSet) {
     setCompAssetClassFilter(newSet);
     setCompTickerFilter((prev) => {
-      if (prev.size === 0) return prev;
+      if (prev.size === 0 || prev.has(NO_FILTER_MATCH)) return prev;
       const allowed = new Set(
         transactions
           .filter((tx) => newSet.size === 0 || newSet.has(tx.assetClass))
@@ -2481,17 +2319,17 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   alignItems: "center",
                 }}
               >
-                <FilterChip
-                  label="Asset Class"
+                <MultiFilter
+                  label="Class"
                   options={assetClassOptions}
-                  committed={assetClassFilter}
-                  onCommit={commitAssetClassFilter}
+                  apply selected={assetClassFilter}
+                  onChange={commitAssetClassFilter}
                 />
-                <FilterChip
+                <MultiFilter
                   label="Ticker"
-                  options={tickerOptions}
-                  committed={tickerFilter}
-                  onCommit={setTickerFilter}
+                  groups={tickerOptions}
+                  apply selected={tickerFilter}
+                  onChange={setTickerFilter}
                 />
                 <button
                   type="button"
@@ -2539,28 +2377,27 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
             )}
 
             {perfReady && meta?.coverage && (
-              <div style={{ color: T.textDim, fontSize: 12, marginBottom: 14, lineHeight: 1.65 }}>
-                {meta.coverage.priced.length} of {meta.coverage.total} tickers priced in this history
-                {lastDate && ` through ${fmtDateLabel(lastDate)}`}.
-                {!!meta.coverage.missing.length && <span style={{ color: T.gold }}>
-                  {" "}Missing price or FX on some dates for {meta.coverage.missing.join(", ")}.
-                </span>}
-                {!!meta.coverage.carried.length && <span>
-                  {" "}Prior close or FX used for {meta.coverage.carried.join(", ")}.
-                </span>}
-                <InfoHelp title="Price coverage">
-                  The chart covers available historical positions only. The full portfolio, including cash and
-                  manual balances, is in Holdings. Monthly snapshots are in Total Net Worth History.
-                  Trades use the execution FX rate or Frankfurter’s same-day USD/BRL reference.
+              <div className="performance-coverage">
+                <InfoHelp title="Performance coverage">
+                  <p>{meta.coverage.priced.length} of {meta.coverage.total} tickers priced in this history
+                    {lastDate && " through " + fmtDateLabel(lastDate)}.</p>
+                  {!!meta.coverage.missing.length && <p>
+                    Missing price or FX on some dates for {meta.coverage.missing.join(", ")}.
+                  </p>}
+                  {!!meta.coverage.carried.length && <p>
+                    Prior close or FX used for {meta.coverage.carried.join(", ")}.
+                  </p>}
+                  {incomeState !== "ready" && <p>Income data {incomeState}.</p>}
+                  {fx.missing.length > 0 && <p role="status">
+                    {fx.loading ? "Loading historical FX…" : <>
+                      FX pending on {fx.missing.length} trade {fx.missing.length === 1 ? "date" : "dates"}.
+                      {!!analyticsBase?.investedSkipped && " Invested and trade XIRR are pending. "}
+                      <button type="button" className="filter-trigger" onClick={fx.retry}>Retry FX</button>
+                    </>}
+                  </p>}
+                  <p>The chart covers positions with historical prices. Holdings shows the full portfolio, including cash and
+                    manual balances. Trades use the execution FX rate or the same-day USD/BRL reference.</p>
                 </InfoHelp>
-                {fx.missing.length > 0 && <div role="status" style={{ color: T.gold }}>
-                  {fx.loading ? "Loading historical FX…" : <>
-                    FX pending on {fx.missing.length} trade date{fx.missing.length === 1 ? "" : "s"}.
-                    {!!analyticsBase?.investedSkipped && " Invested and trade XIRR are pending."}
-                    <button type="button" onClick={fx.retry} style={{ marginLeft: 8 }}>Retry FX</button>
-                  </>}
-                </div>}
-                {incomeState !== "ready" && <div role="status">Income data {incomeState}.</div>}
               </div>
             )}
 

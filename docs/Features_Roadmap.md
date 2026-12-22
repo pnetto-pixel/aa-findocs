@@ -9,7 +9,7 @@ As entregas estão no [histórico de versões](CHANGELOG.md). O [contexto técni
 - Confirmar a configuração do Google no build e no servidor, o titular do feed e o suporte do Redis a scripts com múltiplas chaves. Testar sessão, expiração, revogação e contas separadas em ambiente isolado.
 - Comparar contagens, IDs, vínculos e valores por moeda em uma cópia de teste com formato legado. Conferir o download e a restauração de um JSON sem senha, a compatibilidade com arquivos protegidos antigos e a reversão com a cópia anterior.
 - Validar com o provedor as datas das taxas BRL, a série de preços e a conciliação do feed de mais de uma conta. Conferir o primeiro fechamento com o extrato e as diferenças pendentes.
-- Verificar no Safari do iPhone a distância dos botões à Dynamic Island, as áreas seguras, teclado virtual, VoiceOver, zoom, troca de aba e downloads. Medir novamente a abertura com sessão e serviços reais.
+- Verificar no Safari do iPhone os seis controles da barra inferior, a distância dos botões à Dynamic Island, as áreas seguras, teclado virtual, VoiceOver, zoom, troca de aba e downloads. Medir novamente a abertura com sessão e serviços reais.
 - Planejar a atualização de Recharts 2 em uma entrega com regressão visual dos gráficos.
 
 ## Pendências anteriores

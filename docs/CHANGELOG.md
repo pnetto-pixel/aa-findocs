@@ -2,6 +2,12 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.35.1 · 22 de dezembro de 2026
+
+- Alinha o ícone da nuvem aos controles da conta e reorganiza a barra inferior do iPhone.
+- Reúne os detalhes sobre preços, câmbio e renda no ícone de informação em Performance.
+- Padroniza os filtros e o rótulo Class. As listas de ticker começam recolhidas por classe e permitem selecionar ou desmarcar a classe inteira.
+
 ## v1.35.0 · 22 de dezembro de 2026
 
 - **Holdings** ganhou espaço acima dos controles no iPhone. O resumo mostra valor atual e alocação alvo. Rebalance mantém as ordens sem o cartão de simulação.

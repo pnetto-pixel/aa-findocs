@@ -10,8 +10,14 @@ for(const width of [320,375,430]){
       expect(size).toBeLessThanOrEqual(width);
     };
     await fits();
+    const dimensions = await page.locator(".account-tools > button, .account-sync").evaluateAll(items =>
+      items.map(item => [item.clientWidth, item.clientHeight, item.querySelector("svg").getBoundingClientRect().width]));
+    expect(dimensions.every(size=>size.every((value,i)=>value===dimensions[0][i]))).toBe(true);
     const tabs=page.getByRole("navigation",{name:"Portfolio"}).getByRole("button");
-    await expect(tabs).toHaveCount(5);
+    await expect(tabs).toHaveCount(6);
+    expect(await tabs.evaluateAll(items=>items.map(item=>item.getAttribute("aria-label"))))
+      .toEqual(["Holdings","Dividends","Performance","Transactions","Contributions","More"]);
+    await expect(page.locator("header button[aria-label=More]")).toHaveCount(0);
     expect(await tabs.evaluateAll(items=>items.every(item=>item.scrollWidth<=item.clientWidth))).toBe(true);
     await button(page,"Dividends").click();
     await expect(page.getByRole("heading",{name:"Dividends",exact:true})).toBeVisible();
@@ -106,7 +112,10 @@ test("net quantities require a ticker filter and the three actions share a row",
   await expect(page.getByRole("dialog")).toContainText("Purchases minus sales");
   await page.keyboard.press("Escape");
   await button(page,"Sort and filter by Ticker").click();
-  await page.getByText("BBB",{exact:true}).last().click();
+  const tickerFilter=page.getByRole("dialog",{name:"Ticker",exact:true});
+  await expect(tickerFilter.getByRole("checkbox",{name:"BBB",exact:true})).toHaveCount(0);
+  await tickerFilter.getByRole("button",{name:/Stocks/}).click();
+  await tickerFilter.getByRole("checkbox",{name:"BBB",exact:true}).uncheck();
   await expect(page.getByText(/Net quantity · AAA/)).toBeVisible();
   expect(state.errors).toEqual([]);
 });
@@ -115,10 +124,17 @@ test("net receipts change the SPY spread and wide KPIs fit on phones",async({pag
   const dates=["2026-03-16","2026-03-17"];
   const state=await openApp(page,{holdings:[holding],transactions:[trade],
     performance:{dates,portfolio:[0,130],spy:[0,20],portfolioUSD:[100000,230000],dailyFactors:[1,2.3],
-      meta:{coverage:{total:1,priced:["AAA"],missing:[],carried:[]}}},
-    dividends:{events:[{date:dates[1],ticker:"AAA",assetClass:"Stocks",incomeType:"dividend",totalReceived:25000}],
+      meta:{coverage:{total:2,priced:["AAA"],missing:["BBB"],carried:[]}}},
+    dividends:{meta:{payDatesWarm:false},events:[{date:dates[1],ticker:"AAA",assetClass:"Stocks",incomeType:"dividend",totalReceived:25000}],
       foreignTax:[{date:dates[1],ticker:"AAA",assetClass:"Stocks",incomeType:"tax",totalReceived:-1000}]}});
   await button(page,"Performance").click();
+  const coverage=page.getByText(/Missing price or FX on some dates/);
+  await expect(coverage).toHaveCount(0);
+  await button(page,"Performance coverage information").click();
+  await expect(coverage).toContainText("BBB");
+  await expect(page.getByRole("dialog").getByText("Income data partial.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(coverage).toHaveCount(0);
   await button(page,"MAX").click();
   await button(page,"Compare vs SPY").click();
   const spread=page.locator(".kpi-card").filter({hasText:"Difference (pp)"}).locator(".kpi-value");
@@ -136,5 +152,28 @@ test("net receipts change the SPY spread and wide KPIs fit on phones",async({pag
   await expect(button(page,"Include net income")).toHaveAttribute("aria-pressed","true");
   await button(page,"Compare vs SPY").click();
   await expect(spread).toHaveText("+134.00");
+  expect(state.errors).toEqual([]);
+});
+
+
+test("whole ticker classes can be excluded and restored from a collapsed filter",async({page})=>{
+  const trades=[trade,{...trade,id:"second",ticker:"BBB"},{...trade,id:"third",ticker:"CCC",assetClass:"Real Estate"}];
+  const state=await openApp(page,{holdings:[holding],transactions:trades});
+  await button(page,"Transactions").click();
+  await button(page,"Sort and filter by Ticker").click();
+  const filter=page.getByRole("dialog",{name:"Ticker",exact:true});
+  const stocks=filter.getByRole("checkbox",{name:"All tickers in Stocks"});
+  await expect(stocks).toBeChecked();
+  await expect(filter.getByRole("button",{name:/Stocks/})).toHaveAttribute("aria-expanded","false");
+  await stocks.uncheck();
+  await expect(page.getByText(/Net quantity · CCC/)).toBeVisible();
+  await filter.getByRole("checkbox",{name:"All tickers in Real Estate"}).uncheck();
+  await expect(page.getByText("0 results · Net purchases")).toBeVisible();
+  await stocks.check();
+  await expect(page.getByText("2 results · Net purchases")).toBeVisible();
+  await filter.getByRole("button",{name:"Select all"}).click();
+  await expect(page.getByText("3 results · Net purchases")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(filter).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });

@@ -1287,18 +1287,20 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
               </span>
               <input
                 type="date"
+                aria-label="From date"
+                className="filter-date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
-                style={DATE_INPUT_STYLE}
               />
               <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, flexShrink: 0 }}>
                 to
               </span>
               <input
                 type="date"
+                aria-label="To date"
+                className="filter-date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
-                style={DATE_INPUT_STYLE}
               />
               {(fromDate || toDate) && (
                 <button
