@@ -5728,7 +5728,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
     if (old && old.side !== tx.side) {
       tx = tx.side === "buy"
         ? { ...tx, harvestSale: false, harvestLots: [] }
-        : { ...tx, harvestRebuySaleIds: [], harvestRebuySaleId: "" };
+        : { ...tx, harvestRebuySaleIds: [], harvestRebuySaleId: null };
     }
     const next = transactions.map((t) => (t.id === tx.id ? tx : t));
     if (!await persist(next)) return false;

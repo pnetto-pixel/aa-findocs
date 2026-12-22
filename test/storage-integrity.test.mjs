@@ -36,6 +36,55 @@ const tx={id:"a1",date:"2026-01-02",ticker:"ABC",side:"buy",qty:1,price:5,curren
 const payment={id:"inc",amount:3,kind:"interest",ticker:"ABC",date:"2026-03-02"};
 const split={ticker:"ABC",date:"2026-03-01",numerator:2,denominator:1,status:"applied"};
 
+test("pre-1.34 repurchases and cleared tax links load without rewriting the stored book",async()=>{
+  db.clear();
+  const sales=["sale1","sale2"].map(id=>({...tx,id,side:"sell",harvestSale:true}));
+  const repurchase={...tx,id:"buy-again",date:"2026-02-20",harvestRebuySaleId:"",harvestRebuySaleIds:["sale1","sale2"]};
+  const cleared={...tx,id:"cleared",harvestRebuySaleId:"",harvestRebuySaleIds:[]};
+  const transactions=[...sales,repurchase,cleared];
+  const savedAt="2026-03-05T12:00:00.000Z";
+  const record={transactions,bondIncome:[payment],splitEvents:[split],savedAt};
+  const raw=JSON.stringify(record);
+  db.set("A:transactions",raw);
+  const result=await call(ledger);
+  assert.equal(result.code,200);
+  assert.equal(result.body.historyAvailable,true);
+  assert.deepEqual(result.body.transactions,transactions);
+  assert.equal(validRequestBody({body:record}),true);
+  const {backup}=(await call(positions,null,"backup")).body;
+  assert.deepEqual(backup.records.transactions,record);
+  assert.equal((await call(positions,{action:"validate",backup},"backup","A","POST")).code,200);
+  assert.equal(db.get("A:transactions"),raw);
+  const edited=transactions.map(t=>t===cleared?{...t,harvestRebuySaleId:null}:t);
+  assert.equal((await call(ledger,{transactions:edited,expectedSavedAt:savedAt})).code,200);
+  const after=(await call(ledger)).body;
+  assert.deepEqual(after.transactions,edited);
+  assert.deepEqual(after.bondIncome,[payment]);
+  assert.deepEqual(after.splitEvents,[split]);
+  assert.equal((await call(ledger,{transactions,expectedSavedAt:savedAt})).code,409);
+});
+
+test("only the unused legacy scalar may be empty and invalid books stay protected",async()=>{
+  db.clear();
+  for(const patch of [{id:""},{harvestRebuySaleId:" "},{harvestRebuySaleIds:[""]},
+    {harvestLots:[{buyId:"",qty:1}]},{accountId:""},{simplefinId:""}]) {
+    assert.equal(validRequestBody({body:{transactions:[{...tx,...patch}]}}),false);
+  }
+  for(const [code,bad] of [["RECORDS",{transactions:[{...tx,id:""}]}],
+    ["INCOME",{bondIncome:[{...payment,amount:"private-value"}]}],
+    ["SPLITS",{splitEvents:[{...split,denominator:0}]}]]) {
+    const raw=JSON.stringify({transactions:[tx],...bad});
+    db.set("A:transactions",raw);
+    const result=await call(ledger);
+    assert.equal(result.code,503);
+    assert.equal(result.body.code,code);
+    assert.deepEqual(Object.keys(result.body).sort(),["code","error"]);
+    assert.doesNotMatch(result.body.error,/private-value|ABC/);
+    assert.equal((await call(ledger,{transactions:[],expectedSavedAt:null})).code,503);
+    assert.equal(db.get("A:transactions"),raw);
+  }
+});
+
 test("concurrent first writes require the loaded revision, including null",async()=>{
   db.clear();
   for(const [handler,field,row] of [[positions,"holdings",position],[ledger,"transactions",tx]]) {

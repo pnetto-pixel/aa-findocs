@@ -52,6 +52,7 @@ export async function mockApp(page,settings={}) {
       return send({exists:!!holdings.length,holdings,savedAt:holdings.length?"2026-05-15T12:00:00Z":null});
     }
     if(path==="/api/transactions" && recorded.incomplete) return send({transactions:[]});
+    if(path==="/api/transactions" && recorded.ledgerFailure) return send(recorded.ledgerFailure,503);
     if(path==="/api/transactions") return send({transactions,bondIncome:[],splitEvents:[],savedAt:null,historyAvailable:true});
     if(path==="/api/price") return send({price:15,rate:5,ticker:"AAA",quotes:{AAA:{price:15}}});
     if(path==="/api/index-quote") return send({price:500});

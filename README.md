@@ -1,6 +1,6 @@
 # aa-findocs
 
-Carteira pessoal em React e JavaScript com APIs na Vercel e dados por conta no Redis. A interface é em inglês. A versão 1.34.0 inclui sete telas. No celular, **More** abre Planning, Performance, Dividends e Events.
+Carteira pessoal em React e JavaScript com APIs na Vercel e dados por conta no Redis. A interface é em inglês. A versão 1.34.1 inclui sete telas. No celular, **More** abre Planning, Performance, Dividends e Events.
 
 ## Por onde começar
 

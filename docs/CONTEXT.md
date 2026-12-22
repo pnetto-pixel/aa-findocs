@@ -1,5 +1,11 @@
 # CONTEXT.md — aa-findocs
 
+## v1.34.1 · Abertura de carteiras anteriores
+
+Ao vincular ou desvincular uma recompra, o editor anterior gravava `harvestRebuySaleId: ""` junto da lista `harvestRebuySaleIds`. A validação introduzida na v1.34.0 recusava o livro inteiro nessa situação. A leitura e as requisições aceitam esse marcador apenas no campo singular opcional. A lista de vendas permanece intacta e novos ajustes usam `null` no campo antigo. A leitura não requer migração nem regravação do Redis.
+
+Falhas na abertura indicam a seção afetada. Apenas códigos predefinidos chegam à mensagem na tela. Dados incompletos, identificadores obrigatórios vazios e lançamentos inválidos continuam bloqueando a gravação. O teste de regressão usa registros sintéticos com múltiplas vendas, vínculos removidos, rendimentos e splits. Ele verifica a preservação da cópia original, o backup e o controle de concorrência.
+
 ## v1.34.0 · Integração em 21 de dezembro de 2026
 
 Este bloco descreve a versão 1.34.0. Os registros abaixo preservam o contexto das versões anteriores. Consulte o [README](../README.md) para ambiente e recuperação, o [histórico](CHANGELOG.md) para entregas e o [roadmap](Features_Roadmap.md) para validações pendentes.

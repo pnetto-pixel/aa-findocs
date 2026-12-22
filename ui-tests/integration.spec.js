@@ -1,6 +1,7 @@
 import {test,expect} from "@playwright/test";
 import {openApp,mockApp,holding,trade,button} from "./fixture.js";
 import {readFile} from "node:fs/promises";
+import pkg from "../package.json" with {type:"json"};
 
 test("password session stays out of storage and logout hides both tabs",async({page,context})=>{
   const first=await mockApp(page,{guest:true,holdings:[holding],transactions:[trade]});
@@ -35,7 +36,7 @@ test("a missing price including DELL pauses the monthly snapshot",async({page})=
 test("all seven desktop views render, share reads and keep the version visible",async({page})=>{
   await page.setViewportSize({width:1200,height:850});
   const data=await openApp(page,{holdings:[holding],transactions:[trade]});
-  await expect(page.getByText("v1.34.0")).toBeVisible();
+  await expect(page.getByText("v"+pkg.version,{exact:true})).toBeVisible();
   for(const tab of ["Transactions","Performance","Dividends","Events","Contributions","Planning","Holdings"]){
     await button(page,tab).click();
     await expect(page.getByRole("heading",{name:tab,exact:true})).toBeVisible();
@@ -130,8 +131,25 @@ test("partial transaction data prevents writes even with a valid holdings respon
   const state=await mockApp(page,{holdings:[holding],incomplete:true});
   await page.goto("/");
   await expect(page.getByText(/Saving is paused/)).toBeVisible();
+  await expect(page.getByText("Transactions · The response was incomplete.")).toBeVisible();
   await page.waitForTimeout(1000);
   expect(state.writes).toEqual([]);
+  expect(state.errors).toEqual([]);
+});
+
+test("a private server error stays hidden and retry can read a legacy repurchase",async({page})=>{
+  const state=await mockApp(page,{holdings:[holding],
+    transactions:[{...trade,harvestRebuySaleId:"",harvestRebuySaleIds:[]}],
+    ledgerFailure:{code:"INCOME",error:"private-value"}});
+  await page.goto("/");
+  await expect(page.getByText("Transactions · Income history could not be verified. (503)")).toBeVisible();
+  await expect(page.locator("body")).not.toContainText("private-value");
+  await expect(page.locator("body")).not.toContainText("255.00");
+  expect(state.writes).toEqual([]);
+  state.ledgerFailure=null;
+  await button(page,"Retry").click();
+  await expect(page.getByRole("heading",{name:"Holdings",exact:true})).toBeVisible();
+  await expect(page.locator("body")).toContainText("255.00");
   expect(state.errors).toEqual([]);
 });
 
