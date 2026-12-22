@@ -76,7 +76,7 @@ test("real history endpoint round-trips manual zero and keeps historical plannin
   for (const dellSale of [7920, 8040.24, 0]) {
     const snapshot = { monthlyFixed: 400, dividends: 50, dellSale, dellSaleMode: "manual",
       extras: [], planTotal: 450 + dellSale, invested: 200 };
-    await request("PUT", { month: "2026-11", snapshot, reconcileInvested: { "2026-10": 9500 } });
+    await request("PUT", { month: "2026-11", expectedPlanRevision: (await request("GET")).history["2026-11"]?.planRevision || null, snapshot, reconcileInvested: { "2026-10": 9500 } });
     const { history } = await request("GET");
     assert.deepEqual(history["2026-10"], { ...past, invested: 9500 });
     assert.equal(initialDellPlan("2026-11", history["2026-11"]), dellSale);
@@ -88,11 +88,11 @@ test("real history endpoint round-trips manual zero and keeps historical plannin
 test("conditional plan writes protect an edit made on another device", async () => {
   const previous = (await request("GET")).history["2026-11"];
   const { planRevision } = await request("PUT", {
-    month: "2026-11", expectedPlanRevision: previous.savedAt,
+    month: "2026-11", expectedPlanRevision: previous.planRevision || previous.savedAt,
     snapshot: { ...previous, planTotal: 12345, planComplete: true },
   });
   assert.ok(planRevision);
-  await request("PUT", { month: "2026-11", expectedPlanRevision: previous.savedAt,
+  await request("PUT", { month: "2026-11", expectedPlanRevision: previous.planRevision || previous.savedAt,
     snapshot: { ...previous, planTotal: 99999 } }, 409);
   const { history } = await request("GET");
   assert.equal(history["2026-11"].planTotal, 12345);
@@ -107,7 +107,7 @@ test("December snapshots store the actual November gross sale and preserve Novem
     { date: "2026-11-25", ticker: "DELL", side: "sell", qty: 24, price: 345, fee: 15 },
   ], saleMonth, 5);
   await request("PUT", {
-    month: "2026-12",
+    month: "2026-12", expectedPlanRevision: null,
     snapshot: { monthlyFixed: 400, dividends: 50, dellSale, dellSaleMode: "previous-month",
       extras: [], planTotal: 450 + dellSale, invested: 200 },
   });

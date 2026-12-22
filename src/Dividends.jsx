@@ -1,3 +1,4 @@
+import { apiFetch } from "./lib/apiClient.js";
 import InfoHelp from "./InfoHelp.jsx";
 // src/Dividends.jsx
 // Tab: Dividends / Income — US assets only (Yahoo Finance, keyless).
@@ -35,7 +36,7 @@ const T = {
   borderSoft: "#1a1e25",
   text: "#ece8e0",
   textDim: "#8a8f99",
-  textFaint: "#5a5f69",
+  textFaint: "#8a8f99",
   gold: "#c9a961",
   green: "#7dd3a4",
   red: "#e88c8c",
@@ -46,13 +47,6 @@ const PERIOD_OPTIONS = ["Month", "Quarter", "Half", "Year"];
 const TICKER_COL_WIDTH = 92;
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-function authHeaders(auth) {
-  const h = {};
-  if (auth?.googleToken) h["x-google-token"] = auth.googleToken;
-  if (auth?.password) h["x-app-password"] = auth.password;
-  return h;
-}
 
 function isBrazilianTicker(t) {
   return /^[A-Z]{4}\d{1,2}$/i.test(t);
@@ -1981,7 +1975,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
                         )}
                       </td>
                       <td style={tdBase}>{isTax ? "—" : fmtPerShare(e.amountPerShare, valuesHidden)}</td>
-                      <td style={tdBase}>{isTax ? "—" : fmtQty(e.qtyHeld)}</td>
+                      <td style={tdBase}>{isTax ? "—" : valuesHidden ? "••••" : fmtQty(e.qtyHeld)}</td>
                       <td style={{ ...tdBase, color: isTax ? T.red : T.green, fontWeight: 600 }}>{fmtUSD(e.totalReceived, valuesHidden)}</td>
                     </tr>
                     );
@@ -2033,8 +2027,6 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
   const [yoyOpen, setYoyOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
 
-  const headers = authHeaders(auth);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -2042,7 +2034,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
       setState("loading");
       setError(null);
       try {
-        const txRes = await fetch("/api/transactions", { headers });
+        const txRes = await apiFetch("/api/transactions");
         if (txRes.status === 401) { onAuthFail?.(); return; }
         if (!txRes.ok) throw new Error(`Transactions: ${txRes.status}`);
         const txData = await txRes.json();
@@ -2061,7 +2053,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
           return;
         }
 
-        // Shared cache (memory + localStorage) across the Dividends/Performance/
+        // Shared cache (session memory) across the Dividends/Performance/
         // Contributions tabs — see src/lib/dividendsCache.js. `cached` (if any,
         // from this session or a previous page load) renders instantly instead
         // of showing "Fetching US dividends…"; `fresh` always re-fetches in the

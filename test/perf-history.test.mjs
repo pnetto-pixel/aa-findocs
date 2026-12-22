@@ -2,7 +2,10 @@
 // Validates the perf-history algorithm without hitting external APIs.
 
 import { strict as assert } from 'node:assert';
-import { computePerformance } from '../api/perf-history.js';
+import { mock } from 'node:test';
+mock.module('../lib/auth.js',{namedExports:{authenticate:async()=>({ok:true,storageKey:'mock:holdings'})}});
+mock.module('../lib/redis.js',{namedExports:{getRedis:()=>({get:async()=>null,set:async()=>{},mget:async(...keys)=>keys.map(()=>null)})}});
+const { computePerformance }=await import('../api/perf-history.js');
 
 let passed = 0;
 let failed = 0;
@@ -203,8 +206,6 @@ await test('missing US ticker candle: position with no price is skipped, but oth
 
 console.log(`\n— integration: handler with mocked fetch + redis + auth —`);
 
-process.env.APP_PASSWORD = 'test-pwd';
-process.env.REDIS_URL = process.env.REDIS_URL || 'redis://invalid-localhost:1';
 process.env.TWELVEDATA_API_KEY = 'mock-key';
 
 // Build synthetic price data for Twelve Data mock.
@@ -257,7 +258,7 @@ await test('handler: returns 503 when TWELVEDATA_API_KEY not set', async () => {
   const { default: handler } = await import('../api/perf-history.js');
   const req = {
     method: 'POST',
-    headers: { 'x-app-password': 'test-pwd' },
+    headers:{},
     body: { transactions: [{ date: '2024-01-02', side: 'buy', ticker: 'AAPL', qty: 10, price: 100, assetClass: 'Stocks' }] },
     query: {},
   };
@@ -265,18 +266,15 @@ await test('handler: returns 503 when TWELVEDATA_API_KEY not set', async () => {
   await handler(req, res);
   process.env.TWELVEDATA_API_KEY = saved;
   assert.equal(res.statusCode, 503);
-  assert.ok(/TWELVEDATA_API_KEY/.test(res.body.error));
+  assert.equal(res.body.error, "Price data unavailable.");
 });
 
 await test('handler: returns non-empty series when mocked prices are provided', async () => {
-  if (process.env.REDIS_URL?.startsWith('redis://invalid')) {
-    console.log('       (skipped: no real REDIS_URL — algorithm tests above already validate the math)');
-    return;
-  }
+
   const { default: handler } = await import('../api/perf-history.js');
   const req = {
     method: 'POST',
-    headers: { 'x-app-password': 'test-pwd' },
+    headers:{},
     body: {
       transactions: [{ date: '2024-01-02', side: 'buy', ticker: 'AAPL', qty: 10, price: 100, assetClass: 'Stocks' }],
     },

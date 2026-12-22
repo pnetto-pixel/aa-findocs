@@ -1,3 +1,8 @@
+import { parseBook } from '../lib/records.js';
+import { randomUUID } from "node:crypto";
+import { parsePending, updatePending, latestBalances, consolidateBalances, stagePending, validPendingPatch } from "../lib/pending-record.js";
+import { compareAndSet } from "../lib/redis-compare-and-set.js";
+import { providerKey, incomeKey, unrecorded } from "../lib/import-identity.js";
 // api/fidelity-pending.js
 //
 // USER-authenticated staging area for Fidelity trade import (item 38 origin).
@@ -5,7 +10,7 @@
 // removed in the SimpleFin Fase 3 cleanup — see docs/plans/simplefin-fidelity-feed.md
 // section 6) that wrote staged trades from a headless browser scrape. That path is gone;
 // staging is now populated exclusively by ?resource=sync below (SimpleFin Bridge).
-// THIS endpoint lets the logged-in user (Google/password auth) read and clear that
+// THIS endpoint lets the authenticated feed owner read and clear that
 // staging area from inside the app. Approval (merging into live transactions)
 // happens client-side through the existing persist() path, so holdings sync keeps
 // working unchanged.
@@ -55,7 +60,6 @@ import {
   mapSimplefinPayload,
   computeNetQty,
   mergeStagedTrades,
-  tradeDupKey,
 } from '../lib/simplefin-map.js';
 import { buildKnownBondsByDescKey } from '../lib/bond-meta.js';
 import { fidelityOnlyPayload, simplefinLastError } from '../lib/simplefin-filter.js';
@@ -91,6 +95,7 @@ const SYNC_THROTTLE_MS = 6 * 60 * 60 * 1000; // 6h
 // send an explicit Authorization header against the credential-stripped URL.
 function parseSimplefinUrl(raw) {
   const u = new URL(raw);
+  if (u.protocol !== "https:" || !u.username || !u.password) throw new Error("Invalid feed URL");
   const username = decodeURIComponent(u.username);
   const password = decodeURIComponent(u.password);
   u.username = '';
@@ -101,18 +106,13 @@ function parseSimplefinUrl(raw) {
   };
 }
 
-function readBlob(raw) {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+function conflict(res) {
+  return res.status(409).json({ error: "Fidelity data changed. Reload before retrying." });
 }
 
 function normalizePending(pending) {
   return {
+    revision: pending.revision ?? null,
     transactions: Array.isArray(pending.transactions) ? pending.transactions : [],
     bondIncome: Array.isArray(pending.bondIncome) ? pending.bondIncome : [],
     balanceCandidates: Array.isArray(pending.balanceCandidates) ? pending.balanceCandidates : [],
@@ -156,18 +156,6 @@ function bondHoldingKey(h) {
   return `raw:${String(h.description || '').trim().toUpperCase().replace(/\s+/g, ' ')}`;
 }
 
-// Mirrors dupKey(tx) in src/lib/parsing.js / src/Transactions.jsx so
-// server-side dedupe matches the app. Trade rows use the shared
-// lib/simplefin-map.js tradeDupKey (must stay in lock-step with this one --
-// see its own comment); this local copy is kept for bondIncome's bondKey,
-// which is a distinct shape.
-const dupKey = tradeDupKey;
-
-function bondKey(ev) {
-  const tk = String(ev.ticker || '').trim().toUpperCase();
-  return `${ev.date}|${tk}|${Number(ev.amount)}|${ev.kind || ''}`;
-}
-
 async function handleStatus(req, res, auth) {
   if (req.method !== 'GET') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -180,9 +168,9 @@ async function handleStatus(req, res, auth) {
   try {
     redis = getRedis();
   } catch (err) {
-    return res.status(503).json({ error: `Storage unavailable: ${err.message}` });
+    return res.status(503).json({ error: 'Storage unavailable' });
   }
-  const pending = normalizePending(readBlob(await redis.get(pendingKey)));
+  const pending = normalizePending(parsePending(await redis.get(pendingKey)));
   const nextSyncAt = pending.lastSyncAttempt
     ? new Date(new Date(pending.lastSyncAttempt).getTime() + SYNC_THROTTLE_MS).toISOString()
     : null;
@@ -199,9 +187,6 @@ async function handleSync(req, res, auth) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
-  if (!auth.admin) {
-    return res.status(403).json({ error: 'Admin only' });
-  }
 
   const pendingKey = pendingKeyFromAuth(auth);
   const txKey = txKeyFromAuth(auth);
@@ -213,10 +198,11 @@ async function handleSync(req, res, auth) {
   try {
     redis = getRedis();
   } catch (err) {
-    return res.status(503).json({ error: `Storage unavailable: ${err.message}` });
+    return res.status(503).json({ error: 'Storage unavailable' });
   }
 
-  const pending = normalizePending(readBlob(await redis.get(pendingKey)));
+  const previous = await redis.get(pendingKey);
+  const pending = normalizePending(parsePending(previous));
 
   // Throttle: at most one real SimpleFin fetch per SYNC_THROTTLE_MS. Calls
   // inside the window return the current staging state without re-fetching —
@@ -254,16 +240,21 @@ async function handleSync(req, res, auth) {
 
   const rawUrl = process.env.SIMPLEFIN_ACCESS_URL;
   if (!rawUrl) {
-    return res.status(503).json({ error: 'SimpleFin not configured (SIMPLEFIN_ACCESS_URL unset)' });
+    return res.status(503).json({ error: 'Feed unavailable. Check the connection.' });
   }
 
   let url, authHeader;
   try {
     ({ url, authHeader } = parseSimplefinUrl(rawUrl));
   } catch {
-    return res.status(500).json({ error: 'SIMPLEFIN_ACCESS_URL is malformed' });
+    return res.status(500).json({ error: 'Invalid feed configuration.' });
   }
 
+  const raw = await redis.get(txKey);
+  let live;
+  try { live = parseBook(raw, 'transactions'); }
+  catch { return res.status(503).json({ error: 'Cannot verify existing transactions.' }); }
+  const { transactions: liveTx, bondIncome: liveBond } = live;
   const startDate = Math.floor((Date.now() - SIMPLEFIN_WINDOW_DAYS * 24 * 60 * 60 * 1000) / 1000);
   const accountsUrl = `${url.replace(/\/+$/, '')}/accounts?start-date=${startDate}`;
 
@@ -277,6 +268,7 @@ async function handleSync(req, res, auth) {
     const upstream = await fetch(accountsUrl, {
       headers: { Authorization: authHeader },
       signal: controller.signal,
+      redirect: "error",
     });
     if (!upstream.ok) {
       fetchError = `SimpleFin returned HTTP ${upstream.status}`;
@@ -284,7 +276,7 @@ async function handleSync(req, res, auth) {
       payload = await upstream.json();
     }
   } catch (err) {
-    fetchError = err.name === 'AbortError' ? 'SimpleFin request timed out' : `SimpleFin fetch failed: ${err.message}`;
+    fetchError = err.name === 'AbortError' ? 'SimpleFin request timed out' : 'SimpleFin fetch failed';
   } finally {
     clearTimeout(timeout);
   }
@@ -292,24 +284,15 @@ async function handleSync(req, res, auth) {
   if (fetchError) {
     // Persist the attempt + error so the throttle applies even to failures
     // (never hammer a slow/down Bridge) and ?resource=status can surface it.
-    await redis.set(
-      pendingKey,
-      JSON.stringify({ ...pending, lastError: fetchError, lastSyncAttempt: attemptAt })
-    );
+    const failure = { ...pending, revision: randomUUID(), lastError: fetchError, lastSyncAttempt: attemptAt };
+    if (!(await compareAndSet(redis, pendingKey, previous, JSON.stringify(failure)))) return conflict(res);
     return res.status(502).json({ error: fetchError });
   }
 
   // Drop unrelated account data immediately; the mapper retains its own guard.
   payload = fidelityOnlyPayload(payload);
 
-  // Live transactions/bondIncome are read ONLY to skip rows already imported
-  // (or already approved from a previous sync) — and, for `liveTx`, to also
-  // build `knownBondsByDescKey` below (bond INTEREST auto-resolution needs to
-  // know which CUSIPs the user already has a Bank Bonds buy for). Never
-  // written here. Read before mapSimplefinPayload so that map can use it.
-  const live = readBlob(await redis.get(txKey));
-  const liveTx = Array.isArray(live.transactions) ? live.transactions : [];
-  const liveBond = Array.isArray(live.bondIncome) ? live.bondIncome : [];
+  // Live transactions and income are read only. The queue write checks this revision again.
   const knownBondsByDescKey = buildKnownBondsByDescKey(liveTx);
   // Net qty per ticker from the user's own live transactions, forwarded to
   // reconcileTrades (via mapSimplefinPayload) as the known-position baseline
@@ -331,9 +314,6 @@ async function handleSync(req, res, auth) {
     // already-live-by-id guard (see lib/simplefin-map.js reconcileTrades).
     liveTransactions: liveTx,
   });
-  const liveBondKeys = new Set(liveBond.map(bondKey));
-  const liveBondSimplefinIds = new Set(liveBond.filter((e) => e.simplefinId).map((e) => e.simplefinId));
-
   // Staged trades are DERIVED state, not an append-only log (sep/2026
   // bugfix): mergeStagedTrades drops every staged row this sync could have
   // re-derived (its id was seen among this sync's trade-description rows, or
@@ -348,37 +328,20 @@ async function handleSync(req, res, auth) {
   const { transactions: pendingTx, added } = mergeStagedTrades(pending.transactions, mapped.transactions, {
     liveTx,
     seenTradeSourceIds: mapped.seenTradeSourceIds,
+    seenProviderKeys: mapped.seenProviderKeys,
   });
 
-  const pendingBond = [...pending.bondIncome];
-  const pendingBondKeys = new Set(pendingBond.map(bondKey));
-  const pendingBondSimplefinIds = new Set(pendingBond.filter((e) => e.simplefinId).map((e) => e.simplefinId));
-  let addedBond = 0;
-  for (const ev of mapped.bondIncome) {
-    if (ev.simplefinId && (liveBondSimplefinIds.has(ev.simplefinId) || pendingBondSimplefinIds.has(ev.simplefinId))) continue;
-    const k = bondKey(ev);
-    if (liveBondKeys.has(k) || pendingBondKeys.has(k)) continue;
-    pendingBondKeys.add(k);
-    if (ev.simplefinId) pendingBondSimplefinIds.add(ev.simplefinId);
-    pendingBond.push(ev);
-    addedBond++;
-  }
-
-  // Balance candidates are a snapshot, not a growing log — upsert by id
-  // (one per account + kind) so a re-sync refreshes the proposed value
-  // instead of accumulating stale duplicates.
-  const balanceById = new Map(pending.balanceCandidates.map((c) => [c.id, c]));
-  let addedBalance = 0;
-  for (const c of mapped.balanceCandidates) {
-    if (!balanceById.has(c.id)) addedBalance++;
-    balanceById.set(c.id, c);
-  }
-  const pendingBalance = [...balanceById.values()];
+  const existingBond = unrecorded(pending.bondIncome, liveBond, incomeKey);
+  const newBond = unrecorded(mapped.bondIncome, [...existingBond, ...liveBond], incomeKey);
+  const pendingBond = [...existingBond, ...newBond];
+  const addedBond = newBond.length;
+  const pendingBalance = latestBalances([...pending.balanceCandidates, ...mapped.balanceCandidates]);
+  const addedBalance = pendingBalance.filter(c => !pending.balanceCandidates.some(p => p.id === c.id)).length;
 
   // Unmapped items are deduped by simplefinId so a re-sync doesn't pile up
   // the same unresolved row every 6h; never silently dropped, just not
   // repeated once already visible.
-  const pendingUnmappedIds = new Set(pending.unmapped.filter((u) => u.simplefinId).map((u) => u.simplefinId));
+  const pendingUnmappedIds = new Set(pending.unmapped.map(providerKey).filter(Boolean));
   // Rows the user already dismissed never come back (sep/2026 — see
   // normalizePending). Checked in addition to the staged-ids set above,
   // which by construction can't contain a dismissed row.
@@ -387,8 +350,9 @@ async function handleSync(req, res, auth) {
   let addedUnmapped = 0;
   for (const u of mapped.unmapped) {
     if (u.simplefinId && dismissedUnmappedIds.has(u.simplefinId)) continue;
-    if (u.simplefinId && pendingUnmappedIds.has(u.simplefinId)) continue;
-    if (u.simplefinId) pendingUnmappedIds.add(u.simplefinId);
+    const key = providerKey(u);
+    if (key && (dismissedUnmappedIds.has(key) || pendingUnmappedIds.has(key))) continue;
+    if (key) pendingUnmappedIds.add(key);
     pendingUnmapped.push(u);
     addedUnmapped++;
   }
@@ -396,9 +360,9 @@ async function handleSync(req, res, auth) {
   // Bond holdings staging — normal upsert-by-key, same pattern as
   // balanceCandidates (a snapshot, not a growing log): a re-sync refreshes
   // the description/market value instead of accumulating stale duplicates.
-  const bondHoldingsByKey = new Map(pending.bondHoldings.map((h) => [bondHoldingKey(h), h]));
+  const bondHoldingsByKey = new Map(pending.bondHoldings.map((h) => [JSON.stringify([h.accountId, bondHoldingKey(h)]), h]));
   for (const h of mapped.bondHoldings) {
-    bondHoldingsByKey.set(bondHoldingKey(h), h);
+    bondHoldingsByKey.set(JSON.stringify([h.accountId, bondHoldingKey(h)]), h);
   }
   const pendingBondHoldings = [...bondHoldingsByKey.values()];
 
@@ -424,6 +388,7 @@ async function handleSync(req, res, auth) {
 
   const updatedAt = new Date().toISOString();
   const next = {
+    revision: randomUUID(),
     transactions: pendingTx,
     bondIncome: pendingBond,
     balanceCandidates: pendingBalance,
@@ -436,7 +401,8 @@ async function handleSync(req, res, auth) {
     lastError: simplefinLastError(payload.errors),
     lastSyncAttempt: attemptAt,
   };
-  await redis.set(pendingKey, JSON.stringify(next));
+  if (!validPendingPatch(next)) return res.status(502).json({ error: 'Could not verify the imported records.' });
+  if (!await stagePending(redis, pendingKey, previous, txKey, raw, next)) return conflict(res);
 
   return res.status(200).json({
     ok: true,
@@ -455,107 +421,36 @@ async function handleSync(req, res, auth) {
 }
 
 export default async function handler(req, res) {
+  res.setHeader?.("Cache-Control", "private, no-store");
   const auth = await authenticate(req);
   if (!auth.ok) {
     return res.status(auth.status).json({ error: auth.error });
   }
 
-  if (req.query?.resource === 'status') {
-    return handleStatus(req, res, auth);
-  }
-  if (req.query?.resource === 'sync') {
-    return handleSync(req, res, auth);
-  }
-
-  const pendingKey = pendingKeyFromAuth(auth);
-  if (!pendingKey) {
-    return res.status(500).json({ error: 'No storage key derived' });
-  }
-
-  let redis;
+  if (!auth.feedOwner) return res.status(403).json({ error: "Feed owner only" });
   try {
-    redis = getRedis();
-  } catch (err) {
-    return res.status(503).json({ error: `Storage unavailable: ${err.message}` });
-  }
-
-  try {
-    if (req.method === 'GET') {
-      const pending = normalizePending(readBlob(await redis.get(pendingKey)));
-      return res.status(200).json({ ok: true, ...pending });
+    if (req.query?.resource === "status") return await handleStatus(req, res, auth);
+    if (req.query?.resource === "sync") return await handleSync(req, res, auth);
+    const pendingKey = pendingKeyFromAuth(auth);
+    if (!pendingKey) return res.status(500).json({ error: "Storage unavailable" });
+    const redis = getRedis();
+    const previous = await redis.get(pendingKey);
+    const pending = normalizePending(parsePending(previous));
+    if (req.method === "GET") {
+      return res.status(200).json({ ok: true, ...pending, balanceCandidates: consolidateBalances(pending.balanceCandidates) });
     }
-
-    if (req.method === 'PUT') {
-      // Partial update: only the arrays present in the body are replaced.
-      // Sync metadata (lastSync/lastError/lastSyncAttempt) is always
-      // preserved — this endpoint is how the client removes approved/
-      // dismissed rows after an approve/dismiss action without wiping
-      // everything else staged.
-      const body = req.body || {};
-      const current = normalizePending(readBlob(await redis.get(pendingKey)));
-      // bondBindings is confirmed data (auto or manual) — merged key-by-key,
-      // never wholesale-replaced, so a client PATCHing one new manual bind
-      // (`{ bondBindings: { [descKey]: cusip } }`) can never accidentally
-      // drop a previously confirmed binding it doesn't know about.
-      const isPlainObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
-      const next = {
-        ...current,
-        ...(Array.isArray(body.transactions) && { transactions: body.transactions }),
-        ...(Array.isArray(body.bondIncome) && { bondIncome: body.bondIncome }),
-        ...(Array.isArray(body.balanceCandidates) && { balanceCandidates: body.balanceCandidates }),
-        ...(Array.isArray(body.unmapped) && { unmapped: body.unmapped }),
-        ...(Array.isArray(body.bondHoldings) && { bondHoldings: body.bondHoldings }),
-        ...(isPlainObject(body.bondBindings) && {
-          bondBindings: { ...current.bondBindings, ...body.bondBindings },
-        }),
-        // Escape hatch for the union-merge below: dismissing is otherwise
-        // irreversible, and a row dismissed by mistake (or one whose
-        // `rawFields` the user still needs to read) could never be brought
-        // back. An explicit flag rather than `dismissedUnmapped: []`, because
-        // the merge treats an empty array as "nothing to add", not "clear".
-        ...(body.clearDismissedUnmapped === true && { dismissedUnmapped: [] }),
-        // Same merge rule as bondBindings, for the same reason: a client
-        // dismissing one row sends only that id, and must never drop
-        // tombstones it doesn't know about. Union, deduped (sep/2026).
-        ...(body.clearDismissedUnmapped !== true && Array.isArray(body.dismissedUnmapped) && {
-          dismissedUnmapped: [
-            ...new Set([
-              ...current.dismissedUnmapped,
-              ...body.dismissedUnmapped.filter((id) => typeof id === 'string' && id),
-            ]),
-          ],
-        }),
-        updatedAt: new Date().toISOString(),
-      };
-      await redis.set(pendingKey, JSON.stringify(next));
-      return res.status(200).json({ ok: true, ...next });
+    if (req.method === "PUT" || req.method === "DELETE") {
+      const body = req.body;
+      if (!validPendingPatch(body) || !("expectedRevision" in body)) return res.status(400).json({ error: "Invalid queue records or missing revision" });
+      const cleared = req.method === "DELETE";
+      const next = cleared ? updatePending({
+        revision: pending.revision, bondBindings: pending.bondBindings, dismissedUnmapped: pending.dismissedUnmapped,
+      }, { expectedRevision: body.expectedRevision }) : updatePending(pending, body);
+      if (!next || !(await compareAndSet(redis, pendingKey, previous, JSON.stringify(next)))) return conflict(res);
+      return res.status(200).json({ ok: true, cleared, revision: next.revision });
     }
-
-    if (req.method === 'DELETE') {
-      // bondBindings is confirmed data (auto-bound or manually confirmed by
-      // the user), not disposable staging — it must survive the clear that
-      // happens after the client approves/discards everything else. Every
-      // other field (transactions, bondIncome, balanceCandidates, unmapped,
-      // bondHoldings, sync metadata) is intentionally wiped: they're all
-      // recomputed fresh on the next sync.
-      const current = normalizePending(readBlob(await redis.get(pendingKey)));
-      // `dismissedUnmapped` is confirmed data too — a clear must not
-      // resurrect every row the user ever dismissed on the next sync.
-      const keep = {
-        ...(Object.keys(current.bondBindings).length > 0 && { bondBindings: current.bondBindings }),
-        ...(current.dismissedUnmapped.length > 0 && { dismissedUnmapped: current.dismissedUnmapped }),
-      };
-      if (Object.keys(keep).length > 0) {
-        await redis.set(pendingKey, JSON.stringify(keep));
-      } else {
-        await redis.del(pendingKey);
-      }
-      return res.status(200).json({ ok: true, cleared: true });
-    }
-
     return res.status(405).json({ error: 'Method not allowed' });
   } catch (err) {
-    console.error('fidelity-pending handler error:', err.message);
     return res.status(500).json({ error: 'Internal error' });
   }
 }

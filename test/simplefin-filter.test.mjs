@@ -18,12 +18,12 @@ test('screenshot warnings disappear in fresh and legacy error formats', () => {
 
 test('mixed warnings keep Fidelity, global and unknown failures', () => {
   const messages = [...otherWarnings, fidelityWarning, globalWarning, 'Unknown upstream warning'];
-  const expected = [fidelityWarning, globalWarning, 'Unknown upstream warning'].join('; ');
+  const expected = [fidelityWarning, globalWarning, 'SimpleFin reported a warning. Check the connection before importing.'].join('; ');
   assert.equal(simplefinLastError(messages), expected);
   assert.equal(simplefinLastError(messages.join('; ')), expected);
   assert.equal(simplefinLastError('SimpleFin returned HTTP 401'), 'SimpleFin returned HTTP 401');
   assert.equal(simplefinLastError('SimpleFin request timed out'), 'SimpleFin request timed out');
-  assert.equal(simplefinLastError('Connection to Apple Card failed unexpectedly'), 'Connection to Apple Card failed unexpectedly');
+  assert.equal(simplefinLastError('Connection to Apple Card failed unexpectedly'), 'SimpleFin reported a warning. Check the connection before importing.');
 });
 
 test('missing errors and accounts are safe', () => {
@@ -49,11 +49,19 @@ test('non-Fidelity accounts are dropped before any financial fields are read', (
 
 // Exercise the real endpoint with synthetic auth, storage and upstream data.
 let stored;
+let ledger = null;
+let feedOwner = true;
 const redis = {
-  async get(key) { return key.endsWith(':fidelity-pending') ? stored : null; },
-  async set(key, value) { stored = value; },
+  async get(key) { return key.endsWith(':fidelity-pending') ? stored : ledger; },
+  async eval(script, count, key, ...args) {
+    const [previous, next] = count === 2 ? [args[1], args[3]] : args;
+    if (count === 2 && (ledger ?? "") !== args[2]) return 0;
+    if ((stored ?? "") !== previous) return 0;
+    stored = next;
+    return 1;
+  },
 };
-mock.module('../lib/auth.js', { namedExports: { authenticate: async () => ({ ok: true, admin: true, storageKey: 'test:holdings' }) } });
+mock.module('../lib/auth.js', { namedExports: { authenticate: async () => ({ ok: true, admin: true, feedOwner, storageKey: 'test:holdings' }) } });
 mock.module('../lib/redis.js', { namedExports: { getRedis: () => redis } });
 const { default: handler } = await import('../api/fidelity-pending.js');
 const originalFetch = globalThis.fetch;
@@ -64,14 +72,14 @@ after(() => {
   else process.env.SIMPLEFIN_ACCESS_URL = originalUrl;
 });
 
-async function request(method, query = {}) {
+async function request(method, query = {}, expectedStatus = 200, data) {
   let status;
   let body;
-  await handler({ method, query }, {
+  await handler({ method, query, body: data }, {
     status(value) { status = value; return this; },
     json(value) { body = value; return this; },
   });
-  assert.equal(status, 200);
+  assert.equal(status, expectedStatus);
   return body;
 }
 
@@ -108,4 +116,43 @@ test('fresh sync stores only Fidelity data and relevant errors', async () => {
     for (const key of ['transactions', 'bondIncome', 'unmapped', 'bondHoldings']) assert.deepEqual(pending[key], []);
     assert.equal(stored.includes('PERSONAL'), false);
   }
+});
+
+test("a non-owner admin cannot read, mutate or sync the feed", async () => {
+  feedOwner = false;
+  try {
+    await request("GET", { resource: "status" }, 403);
+    await request("POST", { resource: "sync" }, 403);
+    await request("GET", {}, 403);
+    await request("PUT", {}, 403);
+  } finally { feedOwner = true; }
+});
+
+test("stale queue edits must reload and confirmed bindings survive a clear", async () => {
+  stored = null;
+  const saved = await request("PUT", {}, 200, { expectedRevision: null, bondBindings: { synthetic: "AAA" } });
+  await request("PUT", {}, 409, { expectedRevision: null, transactions: [] });
+  await request("DELETE", {}, 200, { expectedRevision: saved.revision });
+  assert.deepEqual((await request("GET")).bondBindings, { synthetic: "AAA" });
+});
+
+test("a partial book or a concurrent transaction change leaves the original queue untouched", async () => {
+  process.env.SIMPLEFIN_ACCESS_URL = "https://test:synthetic@example.com/simplefin";
+  const queue = JSON.stringify({revision:"original"});
+  stored = queue;
+  let requests = 0;
+  globalThis.fetch = async () => {
+    requests++;
+    ledger = JSON.stringify({transactions:[],savedAt:"2026-05-01T00:00:00.000Z"});
+    return {ok:true,json:async()=>({accounts:[],errors:[]})};
+  };
+  try {
+    ledger = JSON.stringify({transactions:[],bondIncome:"partial"});
+    await request("POST", {resource:"sync",force:"1"}, 503);
+    assert.equal(requests,0);
+    ledger = JSON.stringify({transactions:[]});
+    await request("POST", {resource:"sync",force:"1"}, 409);
+    assert.equal(requests,1);
+    assert.equal(stored,queue);
+  } finally { ledger = null; }
 });

@@ -148,7 +148,7 @@ export function monthlyReturns(dates, portfolioPct) {
 
 // Builds the buy/sell USD cashflows shared by investedSeries and xirr.
 // resolveFxToUSD(tx) → multiplier that converts the tx's native price to USD
-// (1 for USD txs); return null to skip a tx (e.g. BRL without a live FX rate).
+// (1 for USD txs). A missing dated rate flags an incomplete trade history.
 // Sign convention here is "invested capital": buys add, sells subtract.
 function usdFlows(transactions, resolveFxToUSD) {
   const flows = [];
@@ -232,6 +232,30 @@ export function portfolioWithIncomeSeries(dates, portfolioUSD, events, transacti
   return { series, skippedCurrency };
 }
 
+// Rebase at the opening observation. A receipt between trading dates belongs
+// to the next observation. Daily price factors already neutralize trades, so
+// the only extra term is net income / previous closing exposure. A receipt
+// without an opening base is reported in dollars but cannot define a return.
+export function returnsWithIncome(rows, events, transactions, todayISO) {
+  const dates = rows.map(row => row.date);
+  const { series: cumulative } = portfolioWithIncomeSeries(
+    dates, dates.map(() => 0), events, transactions, todayISO
+  );
+  let wealth = 1;
+  const series = rows.map((row, i) => {
+    if (i === 0) return 0;
+    const income = cumulative[i] - cumulative[i - 1];
+    const opening = rows[i - 1].usd;
+    if (wealth == null || !Number.isFinite(row.dailyFactor) || (income !== 0 && !(opening > 0))) {
+      wealth = null;
+      return null;
+    }
+    wealth *= row.dailyFactor + (income === 0 ? 0 : income / opening);
+    return +((wealth - 1) * 100).toFixed(2);
+  });
+  return { series, netIncome: rows.length ? cumulative.at(-1) - cumulative[0] : null };
+}
+
 // XIRR: money-weighted annual return (%) via bracketing + bisection on the
 // NPV. cashflows: [{ date: ISO, amount }] with the investor's sign convention
 // (buys negative, sells/final value positive). Returns null when no root is
@@ -283,8 +307,9 @@ export function xirr(cashflows) {
 // current value: buys are money in (negative), sells money out (positive),
 // plus the final value as a terminal positive flow.
 export function xirrFromTransactions(transactions, resolveFxToUSD, finalValue, finalDate) {
-  if (!(finalValue > 0) || !finalDate) return null;
-  const { flows } = usdFlows(transactions, resolveFxToUSD);
+  if (!Number.isFinite(finalValue) || finalValue < 0 || !finalDate) return null;
+  const { flows, skipped } = usdFlows((transactions || []).filter(tx => tx?.date <= finalDate), resolveFxToUSD);
+  if (skipped) return null;
   const cashflows = flows.map((f) => ({ date: f.date, amount: -f.amt }));
   cashflows.push({ date: finalDate, amount: finalValue });
   return xirr(cashflows);

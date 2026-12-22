@@ -1,7 +1,6 @@
 // Vercel serverless function — multi-source quotes
 // US stocks: Finnhub (price + profile)
 // Brazilian B3 stocks: brapi.dev (BRL price) + brapi (USD/BRL FX, real-time)
-// Auth: Google ID token OR APP_PASSWORD (via shared lib/auth.js)
 
 import { authenticate } from "../lib/auth.js";
 import { getRedis } from "../lib/redis.js";
@@ -346,7 +345,7 @@ export default async function handler(req, res) {
       res.setHeader("Cache-Control", "private, max-age=300");
       return res.status(200).json(payload);
     } catch (e) {
-      return res.status(502).json({ error: e.message || "FX fetch failed" });
+      return res.status(502).json({ error: "Market data unavailable" });
     }
   }
 
@@ -396,7 +395,7 @@ export default async function handler(req, res) {
         try {
           quotes[t] = await resolveQuote(t, prefetchedFx);
         } catch (e) {
-          quotes[t] = { error: e.message || "Fetch failed" };
+          quotes[t] = { error: "Market data unavailable" };
         }
       }
     }
@@ -418,6 +417,6 @@ export default async function handler(req, res) {
     res.setHeader("Cache-Control", "private, max-age=60");
     return res.status(200).json(payload);
   } catch (e) {
-    return res.status(502).json({ error: e.message || "Fetch failed" });
+    return res.status(502).json({ error: "Market data unavailable" });
   }
 }

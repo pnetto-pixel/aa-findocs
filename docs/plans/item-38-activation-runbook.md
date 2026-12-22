@@ -1,5 +1,7 @@
 # Runbook — Ativação segura da automação Fidelity (item 38)
 
+> **Documento histórico substituído pelo [feed SimpleFin](simplefin-fidelity-feed.md).** O aplicativo atual dispensou a automação de navegador. Não execute este procedimento para ativar a integração atual.
+
 > Para executar quando estiver no laptop. Ordem importa: **endureça o GitHub primeiro.**
 > Tudo aqui é o que VOCÊ faz. O código (endpoint + scraper) é additive e fica numa branch
 > até você revisar e mergear — nada vai ao ar antes disso.

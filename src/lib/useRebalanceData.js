@@ -1,10 +1,7 @@
+import { apiFetch } from "./apiClient.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PREFERENCE_DEFAULTS } from "./rebalanceBudget.js";
 import { localContributionDate } from "./contributionCapacity.js";
-
-export function accountHeaders(auth) {
-  return auth?.kind === "google" ? { "x-google-token": auth.googleToken } : { "x-app-password": auth?.password };
-}
 
 const endpoint = "/api/holdings?resource=preferences";
 
@@ -17,7 +14,7 @@ export function useHoldingsPreferences(auth, onAuthFail) {
     const id = Symbol();
     pending.current = id;
     try {
-      const res = await fetch(endpoint, { headers: accountHeaders(auth), cache: "no-store" });
+      const res = await apiFetch(endpoint, { cache: "no-store" });
       if (res.status === 401 && alive.current) { onAuthFail(); return; }
       if (!res.ok) throw new Error();
       const data = await res.json();
@@ -54,8 +51,8 @@ export function useHoldingsPreferences(auth, onAuthFail) {
     pending.current = id;
     setState(s => ({ ...s, phase: "saving", error: null }));
     try {
-      const res = await fetch(endpoint, {
-        method: "PUT", headers: { ...accountHeaders(auth), "Content-Type": "application/json" },
+      const res = await apiFetch(endpoint, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ patch, expectedRevision: state.revision }),
       });
       if (res.status === 401 && alive.current) { onAuthFail(); return; }
@@ -98,8 +95,8 @@ export function useContributionSnapshot(auth, enabled, month, onAuthFail) {
       current = controller;
       if (showLoading) setState({ month, phase: "loading", snapshot: null });
       try {
-        const res = await fetch("/api/contributions-history", {
-          headers: accountHeaders(auth), cache: "no-store", signal: controller.signal,
+        const res = await apiFetch("/api/contributions-history", {
+          cache: "no-store", signal: controller.signal,
         });
         if (controller.signal.aborted) return;
         if (res.status === 401) { onAuthFail(); return; }

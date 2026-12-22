@@ -42,6 +42,7 @@
 import { reconcileDividendPayments } from '../lib/dividend-reconciliation.js';
 import { getRedis } from '../lib/redis.js';
 import { authenticate } from '../lib/auth.js';
+import { portfolioDigest } from '../lib/portfolio-cache.js';
 
 // v12: Events whose pay date could not be resolved by either Polygon or Finnhub (i.e.
 //      would have been flagged `payDateUncertain: true`) are now EXCLUDED from `events`
@@ -74,7 +75,7 @@ import { authenticate } from '../lib/auth.js';
 // v4: future-pay-date dividends now excluded (was: included as received income).
 // v3: pay dates now sourced from Polygon (was Nasdaq in v2, ex-date in v1).
 // v13: reconcile equal broker/API payments across month-boundary posting dates.
-const CACHE_VERSION = 'v15';
+const CACHE_VERSION = 'v16';
 const TIMEOUT_MS = 12000;
 // Max day gap when matching a Yahoo ex-date to a Polygon row's ex-date (sources can differ ±1d).
 const EX_DATE_MATCH_TOLERANCE_DAYS = 5;
@@ -107,14 +108,6 @@ const AUTO_CLASSES = new Set(['Stocks', 'Real Estate', 'Alternative', 'Bonds', '
 
 function isBrazilianTicker(t) {
   return /^[A-Z]{4}\d{1,2}$/i.test(t);
-}
-
-function simpleHash(str) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h = Math.imul(h ^ str.charCodeAt(i), 16777619);
-  }
-  return (h >>> 0).toString(36);
 }
 
 function cacheKey(auth, txsHash) {
@@ -350,6 +343,7 @@ async function mapConcurrent(items, fn, concurrency = 3) {
 }
 
 export default async function handler(req, res) {
+  res.setHeader?.("Cache-Control", "private, no-store");
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
   const auth = await authenticate(req);
@@ -358,8 +352,8 @@ export default async function handler(req, res) {
   let redis;
   try {
     redis = getRedis();
-  } catch (err) {
-    return res.status(503).json({ error: `Storage unavailable: ${err.message}` });
+  } catch {
+    return res.status(503).json({ error: 'Storage unavailable.' });
   }
 
   const body = req.body || {};
@@ -425,17 +419,7 @@ export default async function handler(req, res) {
 
   // Include a hash of Fidelity dividend/tax events in the cache key so that importing
   // new dividends or tax rows from Fidelity immediately invalidates any stale cached response.
-  const fdHash = (fidelityDivEvents.length > 0 || fidelityTaxEvents.length > 0)
-    ? simpleHash(
-        [...fidelityDivEvents, ...fidelityTaxEvents]
-          .map((e) => `${e.date}|${e.ticker}|${e.amount}|${e.kind}`)
-          .join(';')
-      )
-    : '';
-  const txHashInput = relevant
-    .map((tx) => `${tx.id}|${tx.date}|${tx.side}|${tx.ticker}|${tx.qty}`)
-    .join(';') + (fdHash ? `:fd:${fdHash}` : '');
-  const txsHash = simpleHash(todayISO + ":" + txHashInput);
+  const txsHash = portfolioDigest(todayISO, relevant, fidelityDivEvents, fidelityTaxEvents);
   const key = cacheKey(auth, txsHash);
 
   if (key) {

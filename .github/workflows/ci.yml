@@ -1,8 +1,3 @@
-# CI: build + tests on every push.
-# The deploy flow is "merge direto no main" (see CLAUDE.md) with no local
-# machine available (iPhone-only constraint), so this is the only automatic
-# check that the app still builds and the parser/perf tests still pass.
-# npm install (not ci): package-lock.json is intentionally gitignored.
 name: CI
 
 on:
@@ -17,13 +12,17 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
+          cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build
         run: npm run build
 
       - name: Run tests
         run: npm test
+
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui

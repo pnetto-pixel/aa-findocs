@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Docs (read these first)
 
 - **[`docs/CONTEXT.md`](docs/CONTEXT.md)** — Identidade do projeto, stack, constraints, decisões técnicas, regras de operação do Claude, deploy pattern, diagnóstico e lições aprendidas. **Leia antes de propor qualquer mudança.**
-- **[`docs/Features_Roadmap.md`](docs/Features_Roadmap.md)** — Backlog completo: features concluídas (com PR de referência) e pendentes (Dividends, Aporte Quinzenal, Events).
+- [Pendências](docs/Features_Roadmap.md) e [histórico de versões](docs/CHANGELOG.md).
 
 > **Atualizar esses dois arquivos** ao final de sessions que mudam features ou decisões técnicas — commitar junto com o PR da feature ou num PR separado de docs.
 
@@ -19,7 +19,7 @@ Redis, scoped to the authenticated user, is the authoritative store for persiste
 user preferences and financial data. New features must synchronize across
 devices through authenticated API routes, reuse a route with resource dispatch
 when possible, and protect writes that could overwrite a newer device edit.
-Browser storage may cache data or retain session credentials. It must not be the
+The server session uses an HttpOnly cookie. UI preferences remain device-local. It must not be the
 source of truth for preferences or financial inputs. Document remaining legacy
 browser-only state and migrate it when changing its owning feature.
 
@@ -59,35 +59,32 @@ npm run vercel-dev        # requires `vercel` CLI linked to a project
 # Build
 npm run build
 
-# Tests (Node test runner, Node 20.18+ for module mocks)
+# Tests (Node 24 and the production build)
 npm test
+npx playwright install chromium
+npm run test:ui
 ```
 
 There is no linter configured.
 
 ## Architecture
 
-**Stack:** Vite + React 18 SPA (frontend) + Vercel serverless functions (backend). No framework router — view switching is a single `activeView` state in `App.jsx`. All inline styles; no CSS files or Tailwind.
+**Stack:** Vite + React 18 SPA (frontend) + Vercel serverless functions (backend). No framework router — view switching is a single `activeView` state in `App.jsx`. Inline styles and `src/portfolio.css`.
 
 ### Frontend (`src/`)
 
 - `main.jsx` — Vite entry, mounts `<App />`
-- `App.jsx` — Root component (~4800 lines). Owns all state: auth, holdings, sync, UI modals/toasts. Renders one of three views based on `activeView`: `"dashboard"`, `"transactions"`, `"performance"`.
+- `App.jsx` — Account shell, positions, synchronization and seven views. `lib/useSession.js` manages the session. `lib/apiClient.js` scopes requests and shares ledger reads.
 - `Transactions.jsx` — Standalone transactions log view; receives `auth` + `knownTickers` as props.
-- `Performance.jsx` — Lazy-loaded (`React.lazy`). Shows a USD value chart by default; "Compare vs S&P 500" toggle switches to TWR % lines. Fetches its own data independently from the holdings state.
+- `Performance.jsx` — Portfolio value, price return, income and SPY price comparison. `Planning.jsx` manages reconciliation, income targets, maturities and tax review.
 
-**Holding types** (stored in Redis as JSON array):
+**Holding types** (stored in a versioned Redis record, with support for legacy arrays):
 - `type: "auto"` — ticker-backed, price fetched from Finnhub/brapi
 - `type: "manual"` — user-entered value or qty×price. `manualMode: "value"` | `"qty_price"`. Cash accounts are manual holdings with `assetClass: "Cash"` and are displayed in a separate section.
 
 **BRA Fixed Income (Tesouro Direto):** there is no viable public price source — brapi's Tesouro endpoint requires a paid plan (403), and the official `tesourodireto.com.br` JSON (410) and Tesouro Transparente CKAN datastore APIs (400, disabled) are gone. So these are **manual** holdings. When `assetClass === "BRA Fixed Income"` (value mode), the amount can be entered in **BRL** (`manualCurrency: "BRL"`, e.g. a Nubank balance) and is converted to USD via a live `usdBrlRate`. The rate comes from `GET /api/price?fx=USDBRL` (cascade: Finnhub forex → open.er-api → Frankfurter), is cached in `localStorage`, and refreshes on load and "Refresh all". Tickers matching `tesouro-*` and the `BRA Fixed Income` class are skipped by the Transactions ticker-resolution check (no price source to validate against).
 
-**Auth state shape** (persisted in `localStorage`):
-```js
-{ kind: "google", googleToken, email, name, picture }
-{ kind: "password", password }
-```
-Passed as `auth` prop everywhere; `authHeaders(auth)` builds the HTTP headers.
+**Session** — `/api/session` returns account metadata, roles, expiry and a tab context. The browser sends an opaque cookie to same-origin requests. Login credentials are transient.
 
 ### Backend (`api/`)
 
@@ -95,17 +92,19 @@ Vercel serverless functions (Node.js ESM). Each file exports a default `async fu
 
 | Route | Purpose |
 |---|---|
-| `api/holdings.js` | GET/PUT portfolio holdings (Redis). `?resource=preferences` manages separate authenticated Holdings preferences. |
-| `api/transactions.js` | GET/POST/DELETE transaction log (Redis) |
-| `api/price.js` | Real-time quote for one ticker |
-| `api/index-quote.js` | SPY day quote (for dashboard benchmark badge) |
-| `api/perf-history.js` | POST `{ transactions }` → TWR series + portfolioUSD series |
-| `api/users.js` | Admin: list/invite/remove allowlist emails |
-| `api/contributions-history.js` | GET/PUT monthly contribution capacity snapshots (Redis) |
+| `api/session.js` | Session bootstrap, sign-in and sign-out |
+| `api/holdings.js` | GET/PUT positions, preferences and full account backup/restore |
+| `api/transactions.js` | GET/PUT ledger, optionally with atomic queue approval |
+| `api/price.js` and `api/index-quote.js` | Quotes, FX and benchmark badge |
+| `api/perf-history.js` | Price returns, positions, composition and dated FX |
+| `api/users.js` | Administration, invites, revocation and separate confirmed deletion |
+| `api/contributions-history.js` | Contribution and valuation records, read alerts and planning |
+| `api/dividends.js`, `api/events.js`, `api/split-detect.js` | Income, calendar and split data |
+| `api/fidelity-pending.js` | Feed owner sync, staging, review and status |
 
 ### Shared libraries (`lib/`)
 
-- `lib/auth.js` — `authenticate(req)` returns `{ ok, storageKey, email, admin, … }`. Verifies Google JWTs manually (no library) using Google's JWKS endpoint. Also checks `ALLOWED_EMAILS` env + Redis allowlist set + `ADMIN_EMAILS` env.
+- `lib/auth.js` — Google ID token verification through `jose`, password fallback and revocable Redis sessions. See [current account boundaries](docs/CONTEXT.md).
 - `lib/redis.js` — Singleton `ioredis` client from `REDIS_URL` env.
 
 ### Redis key scheme
@@ -119,7 +118,7 @@ portfolio:pwd:<sha256(password)[0:16]>:holdings             — password-auth va
 portfolio:allowlist                                         — SET of allowed emails
 ```
 
-**Cache versioning:** `perf-history` cache includes a version suffix (`v11` currently). Bump the version whenever the response shape changes — old cached responses will be ignored automatically.
+**Cache versioning:** `perf-history` cache includes a version suffix. Bump the version whenever the response shape changes — old cached responses will be ignored automatically.
 
 ### Performance algorithm (`api/perf-history.js`)
 
@@ -134,7 +133,7 @@ Price sources for history:
 - **BRA tickers (B3):** brapi.dev (`BRAPI_API_KEY` env). Pattern: 4 letters + 1–2 digits (e.g. `BBSE3`).
 - **FX (BRL→USD):** Frankfurter API.
 - **SPY:** Yahoo Finance.
-- All history cached 24h in Redis.
+- Portfolio caches include the input digest and market day. See `lib/portfolio-cache.js`.
 
 Price sources for real-time quotes (`api/price.js`):
 - **US stocks:** Finnhub (`FINNHUB_API_KEY` env) — quote + company profile.
@@ -147,7 +146,11 @@ REDIS_URL              — Upstash Redis (or any ioredis-compatible URL)
 FINNHUB_API_KEY        — real-time US quotes
 TWELVEDATA_API_KEY     — historical US price series
 BRAPI_API_KEY          — Brazilian B3 prices
-GOOGLE_CLIENT_ID       — Google OAuth client ID (for token verification)
+GOOGLE_CLIENT_ID       — Google OAuth client ID (server verification)
+VITE_GOOGLE_CLIENT_ID  — same public client ID for the browser build
+SIMPLEFIN_ACCESS_URL   — optional feed connection
+SIMPLEFIN_OWNER_EMAIL  — administrator who owns the connection
+POLYGON_API_KEY        — optional dividend data
 APP_PASSWORD           — fallback password auth
 ALLOWED_EMAILS         — comma-separated list of allowed Google emails
 ADMIN_EMAILS           — comma-separated list of admin emails

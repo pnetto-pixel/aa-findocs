@@ -1,3 +1,4 @@
+import { tradeDupKey as dupKey } from "../../lib/import-identity.js";
 // lib/parsing.js
 // Pure CSV / Fidelity "Accounts History" parsing logic, extracted from
 // src/Transactions.jsx so it can be unit-tested in Node (see
@@ -245,12 +246,6 @@ function parseNumberCommaDecimal(raw) {
 
 // Parse a single row (object from PapaParse OR from paste-detected schema).
 // Returns { ok, tx, errors, ambiguous, rawNumbers }
-// Canonical key for duplicate detection: same ticker + side + qty + date.
-function dupKey(tx) {
-  const tk = String(tx.ticker || "").trim().toUpperCase();
-  return `${tk}|${tx.side}|${Number(tx.qty)}|${tx.date}`;
-}
-
 // knownClassByTicker (optional Map ticker→assetClass): when a ticker already
 // exists in saved transactions, reuse its asset class instead of inferring one.
 function parseRow(row, defaultCurrency = "USD", knownClassByTicker = null, opts = {}) {
@@ -345,6 +340,9 @@ function parseRow(row, defaultCurrency = "USD", knownClassByTicker = null, opts 
   const maturityDate = parseDate(row.maturityDate).value;
   const shortName = String(row.shortName ?? "").trim();
 
+  const rawRate=String(row.effectiveFxRate ?? "").trim();
+  const executionRate=Number(rawRate.replace(",","."));
+  if (rawRate && (!Number.isFinite(executionRate) || executionRate<=0)) errors.push("Invalid execution FX rate");
   if (errors.length > 0) {
     return { ok: false, tx: null, errors, ambiguous, needsAssetClass, classFromHistory, rawNumbers };
   }
@@ -370,6 +368,9 @@ function parseRow(row, defaultCurrency = "USD", knownClassByTicker = null, opts 
       ...(Number.isFinite(couponRate) && { couponRate }),
       ...(maturityDate && { maturityDate }),
       ...(shortName && { shortName }),
+      ...(currency==="BRL" && rawRate && {effectiveFxRate:executionRate}),
+      ...(row.simplefinId && { simplefinId: String(row.simplefinId).trim() }),
+      ...(row.accountId && { accountId: String(row.accountId).trim() }),
       ...(String(row.source ?? "").trim().toLowerCase() === "simplefin" && { source: "simplefin" }),
       ...(["true", "1"].includes(rawHarvestSale) && { harvestSale: true }),
       ...(harvestLots && { harvestLots }),
@@ -416,6 +417,9 @@ const HEADER_ALIASES = {
   maturityDate: ["maturitydate"],
   shortName: ["shortname"],
   source: ["source"],
+  effectiveFxRate: ["effectivefxrate","fxrate","execution fx"],
+  simplefinId: ["simplefinid", "simplefin id"],
+  accountId: ["accountid", "account id"],
 };
 
 function detectHeaderMap(firstRow) {

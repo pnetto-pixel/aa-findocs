@@ -1,4 +1,5 @@
 import { harvestContributionAdjustments, adjustedContributionAmount } from "./harvestContributions.js";
+import { transactionRate } from "./historicalFx.js";
 
 // Pure helpers shared by the contribution capacity snapshot table.
 
@@ -7,8 +8,15 @@ export function contributionTxToUSD(tx, usdBrlRate) {
   const price = parseFloat(tx?.price) || 0;
   const fee = parseFloat(tx?.fee) || 0;
   const total = qty * price + fee;
-  if (tx?.currency === "BRL" && usdBrlRate > 0) return total / usdBrlRate;
-  return total;
+  const rate = transactionRate(tx, usdBrlRate);
+  return rate ? total / rate : null;
+}
+
+export function pendingContributionMonths(transactions, rates) {
+  return new Set((transactions || []).filter(tx => tx?.date &&
+    (tx.side === "buy" || (tx.side === "sell" && tx.assetClass === "Bank Bonds")) &&
+    String(tx.ticker || "").trim().toUpperCase() !== "DELL" && !transactionRate(tx, rates))
+    .map(tx => tx.date.slice(0, 7)));
 }
 
 export function computeHalfInvested(transactions, usdBrlRate, year, month) {
@@ -22,7 +30,9 @@ export function computeHalfInvested(transactions, usdBrlRate, year, month) {
     const day = Number(tx.date.slice(8, 10));
     if (!Number.isInteger(day) || day < 1 || day > new Date(Number(year), Number(month), 0).getDate()) continue;
     const half = halves[day <= 15 ? 0 : 1];
-    const amount = adjustedContributionAmount(tx, contributionTxToUSD(tx, usdBrlRate), adjustments, bucketKey, included);
+    const converted = contributionTxToUSD(tx, usdBrlRate);
+    if (converted === null) continue;
+    const amount = adjustedContributionAmount(tx, converted, adjustments, bucketKey, included);
     if (tx.assetClass === "Bank Bonds") {
       if (tx.side === "buy") half.buys += amount;
       else if (tx.side === "sell") half.sells += amount;
@@ -33,6 +43,7 @@ export function computeHalfInvested(transactions, usdBrlRate, year, month) {
 }
 
 export function computeMonthlyInvested(transactions, usdBrlRate, month) {
+  if (pendingContributionMonths(transactions, usdBrlRate).has(month)) return null;
   const [year, monthNumber] = month.split("-");
   const { half1, half2 } = computeHalfInvested(transactions, usdBrlRate, year, monthNumber);
   return half1 + half2;
@@ -48,10 +59,8 @@ export function reconcileContributionCapacityHistory(history, transactions, usdB
       reconciled[month] = snapshot;
       continue;
     }
-    reconciled[month] = {
-      ...snapshot,
-      invested: computeMonthlyInvested(transactions, usdBrlRate, month),
-    };
+    const invested = computeMonthlyInvested(transactions, usdBrlRate, month);
+    reconciled[month] = invested === null ? snapshot : { ...snapshot, invested };
   }
   return reconciled;
 }
@@ -88,9 +97,7 @@ export function contributionBudgetForDate(snapshot, transactions, usdBrlRate, da
     (snapshot.planComplete !== false || (Number.isFinite(snapshot.dividends) && snapshot.dividends !== 0));
   if (!available) return null;
   const month = date.slice(0, 7);
-  if (!(usdBrlRate > 0) && transactions.some(t => t?.date?.slice(0, 7) === month &&
-      t.currency === "BRL" && (t.side === "buy" || t.assetClass === "Bank Bonds") &&
-      String(t.ticker || "").trim().toUpperCase() !== "DELL")) return null;
+  if (pendingContributionMonths(transactions, usdBrlRate).has(month)) return null;
   const [year, monthNumber, day] = date.split("-").map(Number);
   const { half1, half2 } = computeHalfInvested(transactions, usdBrlRate, year, monthNumber);
   return { ...contributionRollover(snapshot.planTotal, half1, half2, day), monthlyTarget: snapshot.planTotal, month };

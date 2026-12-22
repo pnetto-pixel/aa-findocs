@@ -9,6 +9,7 @@
 
 import { getRedis } from '../lib/redis.js';
 import { authenticate } from '../lib/auth.js';
+import { portfolioDigest } from '../lib/portfolio-cache.js';
 
 const INCLUDED_CLASSES = new Set([
   'Stocks',
@@ -35,22 +36,10 @@ function isBrazilianTicker(t) {
   return /^[A-Z]{4}\d{1,2}$/i.test(t);
 }
 
-function simpleHash(str) {
-  let h = 2166136261;
-  for (let i = 0; i < str.length; i++) {
-    h = Math.imul(h ^ str.charCodeAt(i), 16777619);
-  }
-  return (h >>> 0).toString(36);
-}
-
 function perfKeyFromAuth(auth, txsHash) {
   if (!auth?.storageKey) return null;
-  // v14: `composition` now reports per-ticker series (`tickerValues` +
-  // `tickerClass`) instead of a pre-aggregated `classValues` map, so the
-  // frontend can apply its Asset Class/Ticker filter client-side (instant,
-  // no refetch) instead of round-tripping to this endpoint on every filter
-  // change. v13 shipped the original class-aggregated shape.
-  return auth.storageKey.replace(/:holdings$/, `:perf-history:v14:${txsHash}`);
+  // v15 includes liquidated positions in daily returns and exposes coverage.
+  return auth.storageKey.replace(/:holdings$/, `:perf-history:v15:${txsHash}`);
 }
 
 // Returns seconds until the next US market close (≈21:00 UTC = 4 PM ET).
@@ -89,26 +78,25 @@ function parseTwelvedataSeries(series) {
 }
 
 // Returns { prices: {[ticker]: priceMap}, error: string|null }.
-// Captures actual error details instead of swallowing them.
+// Keep provider messages and URLs out of responses.
 async function fetchTwelvedataBatch(tickers, apiKey, fromDate, toDate) {
   if (!tickers.length) return { prices: {}, error: null };
-  const symbol = tickers.join(',');
+  const symbol = tickers.map(encodeURIComponent).join(',');
   const url =
     `https://api.twelvedata.com/time_series?symbol=${symbol}` +
-    `&interval=1day&start_date=${fromDate}&end_date=${toDate}&outputsize=5000` +
+    `&interval=1day&adjust=splits&start_date=${fromDate}&end_date=${toDate}&outputsize=5000` +
     `&apikey=${encodeURIComponent(apiKey)}`;
   let httpStatus = null;
   try {
     const r = await fetchWithTimeout(url, {}, FETCH_TIMEOUT_MS);
     httpStatus = r.status;
     if (!r.ok) {
-      const body = await r.text().catch(() => '');
-      return { prices: {}, error: `HTTP ${httpStatus}: ${body.slice(0, 300)}` };
+      return { prices: {}, error: `HTTP ${httpStatus}` };
     }
     const data = await r.json();
     // Top-level error (plan limit, bad params, etc.)
     if (data.status === 'error') {
-      return { prices: {}, error: `API ${data.code}: ${data.message}` };
+      return { prices: {}, error: 'Price request rejected.' };
     }
     const prices = {};
     if (tickers.length === 1) {
@@ -124,7 +112,7 @@ async function fetchTwelvedataBatch(tickers, apiKey, fromDate, toDate) {
     }
     return { prices, error: null };
   } catch (e) {
-    return { prices: {}, error: `${e?.name || 'Error'}: ${e?.message || 'network error'} (HTTP ${httpStatus ?? 'none'})` };
+    return { prices: {}, error: e?.name === 'AbortError' ? 'Timeout' : 'Price data unavailable.' };
   }
 }
 
@@ -197,7 +185,7 @@ async function fetchFxHistory(fromDate, toDate) {
     const d = await r.json();
     const map = {};
     for (const [date, rates] of Object.entries(d.rates || {})) {
-      if (rates?.BRL) map[date] = rates.BRL;
+      if (Number.isFinite(rates?.BRL) && rates.BRL > 0) map[date] = rates.BRL;
     }
     return map;
   } catch {
@@ -219,6 +207,37 @@ async function mapConcurrent(items, fn, concurrency = 4) {
   return results;
 }
 
+// Cache public reference rates by year, never by a user's transaction dates.
+// The returned map contains only exact observations. Weekends, holidays and
+// provider failures remain pending until an execution rate is supplied.
+async function historicalFx(req, res, redis) {
+  const { dates } = req.body || {};
+  const today = new Date().toISOString().slice(0, 10);
+  if (!Array.isArray(dates) || !dates.length || dates.length > 12000 ||
+      dates.some(d => typeof d !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(d) ||
+        d < '1999-01-01' || d > today || !Number.isFinite(Date.parse(d)) ||
+        new Date(d).toISOString().slice(0, 10) !== d)) {
+    return res.status(400).json({ error: 'Invalid historical FX dates.' });
+  }
+  const years = [...new Set(dates.map(d => d.slice(0, 4)))];
+  const maps = await mapConcurrent(years, async year => {
+    const key = `fx:frankfurter:v1:usd-brl:${year}`;
+    try {
+      const stored = await redis.get(key);
+      if (stored) return JSON.parse(stored);
+    } catch {}
+    const current = year === today.slice(0, 4);
+    const map = await fetchFxHistory(year + '-01-01', current ? today : year + '-12-31');
+    if (Object.keys(map).length) {
+      try { await redis.set(key, JSON.stringify(map), 'EX', current ? 900 : 604800); } catch {}
+    }
+    return map;
+  }, 3);
+  const all = Object.assign({}, ...maps);
+  const rates = Object.fromEntries(dates.filter(d => all[d] > 0).map(d => [d, all[d]]));
+  return res.status(200).json({ rates, source: 'Frankfurter', currency: 'BRL per USD' });
+}
+
 function buildDateRange(fromDate, toDate) {
   const dates = [];
   const cur = new Date(fromDate + 'T00:00:00Z');
@@ -234,7 +253,7 @@ function carryForward(rawMap, dates) {
   let last = null;
   const result = {};
   for (const d of dates) {
-    if (rawMap[d] != null) last = rawMap[d];
+    if (Number.isFinite(rawMap[d]) && rawMap[d] > 0) last = rawMap[d];
     if (last != null) result[d] = last;
   }
   return result;
@@ -286,6 +305,15 @@ export function computePerformance({
   const portfolioValues = [];
   const portfolioUSD = [];
   const spyValues = [];
+  const dailyFactors = [];
+  const priced = new Set();
+  const missing = new Set();
+  const carried = new Set();
+  const universe = new Set(filtered.map(t => t.ticker?.toUpperCase()).filter(Boolean));
+  const coverage = () => ({
+    total: universe.size, priced: [...priced].sort(),
+    missing: [...missing].sort(), carried: [...carried].sort(),
+  });
 
   for (const d of allDates) {
     // Apply today's transactions (buys/sells update positions).
@@ -299,20 +327,24 @@ export function computePerformance({
       }
     }
 
-    if (rawSpy[d] == null) continue;
+    if (!(rawSpy[d] > 0)) continue;
 
     // Compute today's USD price for each held ticker.
     const todayPrices = {};
     for (const [ticker, qty] of Object.entries(positions)) {
-      if (qty <= 0) continue;
+      // Mark yesterday's units at today's close even if sold in full today.
+      // Execution slippage and fees belong to the trade cash flows, not TWR.
+      if (qty <= 0 && !(prevDayPositions[ticker] > 0)) continue;
       const price = filled[ticker]?.[d];
-      if (price == null) continue;
-      if (isBrazilianTicker(ticker)) {
-        const fx = filledFx[d];
-        if (fx) todayPrices[ticker] = price / fx;
-      } else {
-        todayPrices[ticker] = price;
+      const brazil = isBrazilianTicker(ticker);
+      const fx = brazil ? filledFx[d] : 1;
+      if (!price || !fx) {
+        missing.add(ticker);
+        continue;
       }
+      todayPrices[ticker] = price / fx;
+      priced.add(ticker);
+      if (!(candles[ticker]?.[d] > 0) || (brazil && !(fxMap[d] > 0))) carried.add(ticker);
     }
 
     const valueCurrent = Object.entries(positions).reduce(
@@ -323,6 +355,7 @@ export function computePerformance({
       if (valueCurrent > 0) {
         outDates.push(d);
         portfolioValues.push(0);
+        dailyFactors.push(1);
         portfolioUSD.push(+valueCurrent.toFixed(2));
         spyValues.push(rawSpy[d]);
         isFirstDay = false;
@@ -344,8 +377,11 @@ export function computePerformance({
           den += qty * yp;
         }
       }
-      if (den > 0) {
-        chainedReturn *= num / den;
+      if (den > 0 || valueCurrent > 0) {
+        // On re-entry from cash there is no opening exposure to reprice.
+        const factor = den > 0 ? num / den : 1;
+        chainedReturn *= factor;
+        dailyFactors.push(factor);
         outDates.push(d);
         portfolioValues.push(+((chainedReturn - 1) * 100).toFixed(2));
         portfolioUSD.push(+valueCurrent.toFixed(2));
@@ -361,6 +397,7 @@ export function computePerformance({
       dates: [], portfolio: [], spy: [],
       meta: {
         reason: 'no-priced-days',
+        coverage: coverage(),
         txFiltered: filtered.length,
         candleTickers: Object.keys(candles).filter((k) => candles[k]).length,
         spyCandleDays: Object.keys(spyCandles || {}).length,
@@ -375,8 +412,9 @@ export function computePerformance({
     dates: outDates,
     portfolio: portfolioValues, // TWR %, base = 0
     portfolioUSD,              // absolute USD value each trading day
+    dailyFactors,              // unrounded price ratios for linking net income
     spy,
-    meta: { txFiltered: filtered.length, daysComputed: outDates.length },
+    meta: { txFiltered: filtered.length, daysComputed: outDates.length, coverage: coverage() },
   };
 }
 
@@ -469,6 +507,7 @@ export function computeCompositionSeries({ transactions, candles, fxMap = {} }) 
 }
 
 export default async function handler(req, res) {
+  res.setHeader?.("Cache-Control", "private, no-store");
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
@@ -478,16 +517,17 @@ export default async function handler(req, res) {
     return res.status(auth.status).json({ error: auth.error });
   }
 
-  const twelvedataKey = process.env.TWELVEDATA_API_KEY;
-  if (!twelvedataKey) {
-    return res.status(503).json({ error: 'Price data unavailable: TWELVEDATA_API_KEY not configured.' });
-  }
-
   let redis;
   try {
     redis = getRedis();
-  } catch (err) {
-    return res.status(503).json({ error: `Storage unavailable: ${err.message}` });
+  } catch {
+    return res.status(503).json({ error: 'Storage unavailable.' });
+  }
+
+  if (req.query?.resource === 'fx') return historicalFx(req, res, redis);
+  const twelvedataKey = process.env.TWELVEDATA_API_KEY;
+  if (!twelvedataKey) {
+    return res.status(503).json({ error: 'Price data unavailable.' });
   }
 
   const bypassCache = req.query?.refresh === '1';
@@ -526,11 +566,7 @@ export default async function handler(req, res) {
   }
 
   // Hash over fields that affect either calculation so any change busts the cache.
-  const txsHash = simpleHash(
-    eligible.map(t => `${t.id}|${t.date}|${t.side}|${t.ticker}|${t.qty}|${t.price}`).sort().join(',') +
-    '|comp:' +
-    compEligible.map(t => `${t.id}|${t.date}|${t.side}|${t.ticker}|${t.qty}|${t.price}`).sort().join(',')
-  );
+  const txsHash = portfolioDigest(eligible, compEligible);
   const cacheKey = perfKeyFromAuth(auth, txsHash);
 
   if (cacheKey && !bypassCache) {
@@ -560,7 +596,7 @@ export default async function handler(req, res) {
   const t0 = Date.now();
 
   // Batch US tickers + SPY for Twelve Data.
-  const allUsTickers = ['SPY', ...usTickers];
+  const allUsTickers = [...new Set(['SPY', ...usTickers])];
   const usBatches = [];
   for (let i = 0; i < allUsTickers.length; i += TWELVEDATA_BATCH) {
     usBatches.push(allUsTickers.slice(i, i + TWELVEDATA_BATCH));
@@ -585,7 +621,7 @@ export default async function handler(req, res) {
   // Yahoo Finance fallback for SPY and any US tickers that Twelve Data couldn't price.
   const missingForYahoo = [
     ...(!spyCandles ? ['SPY'] : []),
-    ...usTickers.filter(t => !candleMap[t]),
+    ...usTickers.filter(t => t !== 'SPY' && !candleMap[t]),
   ];
   let yahooFetched = 0;
   if (missingForYahoo.length > 0) {
@@ -594,7 +630,7 @@ export default async function handler(req, res) {
       if (!yahooResults[i]) continue;
       const t = missingForYahoo[i];
       if (t === 'SPY') spyCandles = yahooResults[i];
-      else candleMap[t] = yahooResults[i];
+      if (t !== 'SPY' || usTickers.includes('SPY')) candleMap[t] = yahooResults[i];
       yahooFetched++;
     }
   }

@@ -1,6 +1,11 @@
+import { apiFetch } from "./lib/apiClient.js";
+import { useHistoricalFx } from "./lib/useHistoricalFx.js";
+import { transactionRate } from "./lib/historicalFx.js";
+import { marketDayKey } from "./lib/marketDay.js";
+import { performanceCache } from "./lib/performanceCache.js";
 import InfoHelp from "./InfoHelp.jsx";
 // src/Performance.jsx — Performance view
-// Lazy-loaded. Shows portfolio USD value by default; toggling "vs S&P 500"
+// Lazy-loaded. Shows portfolio USD value by default; toggling "vs SPY"
 // switches to a TWR % comparison chart.
 
 import { useEffect, useState, useMemo, useRef, Fragment } from "react";
@@ -32,6 +37,7 @@ import {
   monthlyReturns,
   investedSeries,
   portfolioWithIncomeSeries,
+  returnsWithIncome,
   xirrFromTransactions,
 } from "./lib/analytics.js";
 import {
@@ -58,21 +64,14 @@ const T = {
   border: "#222831",
   borderSoft: "#1a1e25",
   text: "#ece8e0",
-  textDim: "#8a8f99",
-  textFaint: "#5a5f69",
+  textDim: "#abb2bd",
+  textFaint: "#9097a3",
   gold: "#c9a961",
   green: "#7dd3a4",
   red: "#e88c8c",
   blue: "#60a5fa",
   orange: "#fb923c",
 };
-
-function authHeaders(auth) {
-  const h = {};
-  if (auth?.googleToken) h["x-google-token"] = auth.googleToken;
-  if (auth?.password) h["x-app-password"] = auth.password;
-  return h;
-}
 
 // Local (not UTC) "today" as YYYY-MM-DD — UTC rolls over hours before local
 // midnight for negative-offset timezones (US Central, Brazil, etc), which was
@@ -83,22 +82,8 @@ function localTodayISO(d = new Date()) {
   return new Date(d.getTime() - tz).toISOString().slice(0, 10);
 }
 
-// ── In-session response cache ────────────────────────────────────────────────
-// Switching tabs unmounts this view; every revisit refetched everything and
-// re-showed the "Fetching performance" spinner. POST responses are cached in
-// module scope (survives remounts, dies with the page reload) keyed by a hash
-// of the request payload — any change in transactions produces a different
-// key, so a stale hit is impossible within a session.
-const sessionCache = new Map();
-function sessionKey(prefix, payload) {
-  const s = JSON.stringify(payload);
-  let h = 2166136261;
-  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-  return `${prefix}:${(h >>> 0).toString(36)}`;
-}
-
 async function loadTransactions(auth) {
-  const res = await fetch("/api/transactions", { headers: authHeaders(auth) });
+  const res = await apiFetch("/api/transactions");
   if (res.status === 401) {
     const err = new Error("Unauthorized");
     err.code = 401;
@@ -114,15 +99,16 @@ async function loadTransactions(auth) {
   }
   const data = await res.json();
   return {
+    revision: data.revision ?? data.savedAt ?? null,
     transactions: Array.isArray(data.transactions) ? data.transactions : [],
     bondIncome: Array.isArray(data.bondIncome) ? data.bondIncome : [],
   };
 }
 
 async function postPerfHistory(auth, body) {
-  const res = await fetch("/api/perf-history", {
+  const res = await apiFetch("/api/perf-history", {
     method: "POST",
-    headers: { ...authHeaders(auth), "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
   if (res.status === 401) {
@@ -225,11 +211,6 @@ function computeXAxis(data, period) {
   };
 }
 
-function isBrazilianTicker(t) {
-  return /^[A-Z]{4}\d{1,2}$/i.test(t);
-}
-
-// ── Bank Bonds helpers (copied from Dividends.jsx) ────────────────────────────
 // Real bond interest payments only (from bondIncome) — no estimated accrual.
 // Kept in sync with the real-payment logic in src/Dividends.jsx (no shared
 // module between the two files, per project convention).
@@ -299,15 +280,11 @@ function heatColor(ret) {
     : `rgba(232, 140, 140, ${a.toFixed(2)})`;
 }
 
-// Dynamic chart card title covering every combination of the two independent
-// toggles (Compare vs S&P 500, Show Total Return). Default (both off) keeps
-// the original "Net Worth Growth" copy — zero regression for existing users.
 function chartTitle(pctMode, comparing, showTotalReturn) {
-  if (!pctMode) return "Net Worth Growth";
-  if (comparing && showTotalReturn) return "Portfolio vs Total Return vs S&P 500";
-  if (comparing) return "Portfolio VS S&P 500";
-  if (showTotalReturn) return "Portfolio vs Total Return";
-  return "Portfolio Performance";
+  if (!pctMode) return "Priced positions in USD";
+  if (comparing) return "Price return vs SPY";
+  if (showTotalReturn) return "Price return and return with net income";
+  return "Price return";
 }
 
 // Asset classes eligible for the performance chart. Kept in sync with
@@ -384,7 +361,7 @@ function PeriodPills({ value, onChange }) {
   );
 }
 
-function getWindowData(rawData, period, divEvents) {
+function getWindowData(rawData, period, divEvents, pricedTransactions, incomeAvailable) {
   if (!rawData.length) return { data: [], lastPortfolio: null, lastSpy: null, lastUSD: null, lastTotalReturn: null };
 
   const p = PERIODS.find((x) => x.label === period) || PERIODS.find((x) => x.label === "1Y");
@@ -409,22 +386,13 @@ function getWindowData(rawData, period, divEvents) {
   const baseS = slice[0].spy;
   const toWin = (v, base) => +((((1 + v / 100) / (1 + base / 100) - 1) * 100).toFixed(2));
 
-  const startDate = slice[0].date;
-  const initialPortfolioUSD = rawData[startIdx].usd;
-  const safeEvents = Array.isArray(divEvents) ? divEvents : [];
-
-  let lastTotalReturn = null;
-  const data = slice.map((d) => {
+  const income = incomeAvailable
+    ? returnsWithIncome(slice, divEvents, pricedTransactions, localTodayISO())
+    : null;
+  const data = slice.map((d, i) => {
     const portfolio = toWin(d.portfolio, baseP);
     const spy = toWin(d.spy, baseS);
-    let totalReturn;
-    if (initialPortfolioUSD) {
-      const cumulativeDivsUSD = safeEvents
-        .filter((e) => e.date >= startDate && e.date <= d.date)
-        .reduce((s, e) => s + (e.totalReceived || 0), 0);
-      totalReturn = +(portfolio + (cumulativeDivsUSD / initialPortfolioUSD) * 100).toFixed(2);
-      lastTotalReturn = totalReturn;
-    }
+    const totalReturn = income?.series[i] ?? null;
     return {
       date: d.date,
       dateTs: new Date(d.date + "T00:00:00Z").getTime(),
@@ -441,7 +409,8 @@ function getWindowData(rawData, period, divEvents) {
     lastPortfolio: last.portfolio,
     lastSpy: last.spy,
     lastUSD: last.usd,
-    lastTotalReturn,
+    lastTotalReturn: last.totalReturn,
+    netIncome: income?.netIncome ?? null,
   };
 }
 
@@ -961,9 +930,12 @@ function PositionPerformanceTable({ rows, valuesHidden, open, onToggle }) {
         return (
           <td key={col.key} style={{ ...tdBase, ...stickyCol(T.card), textAlign: "left", color: T.gold, letterSpacing: "0.06em", fontWeight: 600 }}>
             {row.ticker}
+            {row.source && <small style={{ display: "block", color: T.textDim, letterSpacing: 0 }}>
+              {row.source === "cost" ? "At cost" : "Market"}
+            </small>}
           </td>
         );
-      case "qty":           return <td key={col.key} style={tdBase}>{fmtQty(row.qty)}</td>;
+      case "qty":           return <td key={col.key} style={tdBase}>{valuesHidden ? "••••" : fmtQty(row.qty)}</td>;
       case "avgCost":       return <td key={col.key} style={tdBase}>{valuesHidden ? "$ ••••" : fmtPrice(row.avgCost)}</td>;
       case "currentPrice":  return <td key={col.key} style={tdBase}>{valuesHidden ? "$ ••••" : fmtPrice(row.currentPrice)}</td>;
       case "totalCost":     return <td key={col.key} style={tdBase}>{valuesHidden ? "$ ••••" : fmtUSD(row.totalCost)}</td>;
@@ -1679,6 +1651,16 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
   const [comparing, setComparing] = useState(false); // false = USD chart, true = % comparison
   const [showTotalReturn, setShowTotalReturn] = useState(false); // independent toggle, adds Total Return line/KPI
   const [transactions, setTransactions] = useState([]);
+  const [revision, setRevision] = useState(null);
+  const [marketDay, setMarketDay] = useState(marketDayKey);
+  const [incomeState, setIncomeState] = useState("loading");
+  const fx = useHistoricalFx(auth, transactions, true, onAuthFail);
+  useEffect(() => {
+    const refresh = () => setMarketDay(marketDayKey());
+    const timer = setInterval(refresh, 60000);
+    window.addEventListener("focus", refresh);
+    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+  }, []);
   const [transactionsLoaded, setTransactionsLoaded] = useState(false); // true once Effect A has resolved, even if txs=[]
   const [divByTicker, setDivByTicker] = useState({});
   const [divEvents, setDivEvents] = useState([]);
@@ -1730,6 +1712,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     setRawData([]);
     setMeta(null);
     setDivEvents([]);
+    setIncomeState("loading");
     setDivByTicker({});
     setAssetClassFilter(new Set());
     setTickerFilter(new Set());
@@ -1741,8 +1724,9 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
 
     (async () => {
       try {
-        const { transactions: txs, bondIncome } = await loadTransactions(auth);
+        const { transactions: txs, bondIncome, revision } = await loadTransactions(auth);
         if (cancelled) return;
+        setRevision(revision);
         setTransactions(txs);
         setTransactionsLoaded(true);
 
@@ -1758,6 +1742,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
           const { events: bondEventsArr } = buildBondEvents(bondIncome);
           const allEvents = [...stockEvents, ...bondEventsArr, ...taxEvents];
           setDivEvents(allEvents);
+          setIncomeState(json?.meta?.payDatesWarm === false || json?.meta?.payDateUncertainSkipped > 0 ? "partial" : "ready");
           const todayMs = Date.now();
           const ttmCutoff = new Date(todayMs - 365 * 86400000).toISOString().slice(0, 10);
           const map = {};
@@ -1771,11 +1756,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
           setDivByTicker(map);
         };
 
-        // Shared cache (memory + localStorage) across the Dividends/Performance/
-        // Contributions tabs — see src/lib/dividendsCache.js. `cached` (if any,
-        // from this session or a previous page load) renders instantly; `fresh`
-        // always re-fetches in the background and silently overwrites once it
-        // resolves (matches the old code's silent-failure behavior on error).
+        // Shared session cache between app views.
         const { cached, fresh } = fetchDividendsCached({
           auth,
           transactions: txs,
@@ -1786,7 +1767,9 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
         try {
           const divJson = await fresh;
           applyDivJson(divJson);
-        } catch {}
+        } catch {
+          if (!cancelled) setIncomeState(cached ? "partial" : "unavailable");
+        }
       } catch (err) {
         if (cancelled) return;
         if (err.code === 401 && onAuthFail) {
@@ -1799,7 +1782,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     })();
 
     return () => { cancelled = true; };
-  }, [auth]);
+  }, [auth, marketDay]);
 
   // Asset-class filter options: intersection of PERF_ELIGIBLE_CLASSES and the
   // classes actually present in the (unfiltered) transactions.
@@ -1941,7 +1924,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     if (!transactionsLoaded) return;
     let cancelled = false;
 
-    const applyPerfResponse = ({ dates, portfolio, portfolioUSD, spy, meta: respMeta }) => {
+    const applyPerfResponse = ({ dates, portfolio, portfolioUSD, dailyFactors, spy, meta: respMeta }) => {
       setResolvedPerfTransactions(filteredTransactions);
       setMeta(respMeta || null);
       if (!dates?.length) {
@@ -1953,6 +1936,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
         dates.map((d, i) => ({
           date: d,
           portfolio: portfolio[i],
+          dailyFactor: dailyFactors?.[i],
           usd: portfolioUSD?.[i] ?? null,
           spy: spy[i],
         }))
@@ -1961,7 +1945,8 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     };
 
     // Session-cache hit: hydrate synchronously, no spinner, no network.
-    const perfKey = sessionKey("perf", filteredTransactions);
+    const sessionCache = performanceCache(auth, revision, marketDay);
+    const perfKey = JSON.stringify(["perf", filteredTransactions]);
     const cachedPerf = sessionCache.get(perfKey);
     if (cachedPerf) {
       applyPerfResponse(cachedPerf);
@@ -1992,7 +1977,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     })();
 
     return () => { cancelled = true; };
-  }, [auth, transactionsLoaded, filteredTransactions]);
+  }, [auth, revision, transactionsLoaded, filteredTransactions]);
 
   // ── Effect C: fetches the Composition Evolution series ONCE per full
   // portfolio load (deps: `transactions`, not the card's own filter state).
@@ -2005,7 +1990,8 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     if (!transactionsLoaded) return;
     let cancelled = false;
 
-    const compKey = sessionKey("comp", transactions);
+    const sessionCache = performanceCache(auth, revision, marketDay);
+    const compKey = JSON.stringify(["comp", transactions]);
     const cachedComp = sessionCache.get(compKey);
     if (cachedComp) {
       setCompositionRaw(cachedComp);
@@ -2032,7 +2018,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     })();
 
     return () => { cancelled = true; };
-  }, [auth, transactionsLoaded, transactions]);
+  }, [auth, revision, transactionsLoaded, transactions]);
 
   // Fetch the total net-worth snapshot history once per mount (small blob,
   // silent failure — the card just shows its empty state).
@@ -2040,9 +2026,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/contributions-history?resource=networth-history", {
-          headers: authHeaders(auth),
-        });
+        const res = await apiFetch("/api/contributions-history?resource=networth-history");
         if (!res.ok) return;
         const d = await res.json();
         if (cancelled || !d.history || typeof d.history !== "object") return;
@@ -2059,9 +2043,17 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
 
   const hasUSD = rawData.some((d) => d.usd != null);
 
-  const { data: chartData, lastPortfolio, lastSpy, lastUSD, lastTotalReturn } = useMemo(
-    () => getWindowData(rawData, period, filteredDivEvents),
-    [rawData, period, filteredDivEvents]
+  // Use the same historical universe for values, cash flows and income.
+  const pricedTransactions = useMemo(() => {
+    const priced = new Set(meta?.coverage?.priced || []);
+    const endDate = rawData.at(-1)?.date;
+    return filteredTransactions.filter(t => PERF_ELIGIBLE_CLASSES.has(t.assetClass)
+      && t.date <= endDate && priced.has(t.ticker?.toUpperCase()));
+  }, [filteredTransactions, meta, rawData]);
+  const incomeAvailable = incomeState === "ready" || incomeState === "partial";
+  const { data: chartData, lastPortfolio, lastSpy, lastUSD, lastTotalReturn, netIncome } = useMemo(
+    () => getWindowData(rawData, period, filteredDivEvents, pricedTransactions, incomeAvailable),
+    [rawData, period, filteredDivEvents, pricedTransactions, incomeAvailable]
   );
 
   // pctMode decides between the USD-value chart and the %-return chart.
@@ -2076,15 +2068,11 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
       if (h.type !== "manual" && h.price != null) {
         map[tk] = {
           price: h.price,
-          // fxRate = BRL per USD. May be null on holdings not yet refreshed
-          // after the field was introduced — derive it from originalPrice/price.
-          fxRate: h.fxRate ?? (h.originalPrice && h.price > 0 ? h.originalPrice / h.price : null),
           assetClass: h.assetClassOverride || h.assetClass || "Uncategorized",
         };
       } else if (h.manualMode === "qty_price" && h.manualPrice != null) {
         map[tk] = {
           price: h.manualPrice,
-          fxRate: null,
           assetClass: h.assetClassOverride || h.assetClass || "Uncategorized",
         };
       }
@@ -2102,17 +2090,10 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     if (rawData.length < 2) return null;
     const dates = rawData.map((d) => d.date);
 
-    // Cashflows use the same transaction subset that produced the TWR series
-    // (page filters ∩ perf-eligible classes). BRL txs convert at the CURRENT
-    // FX rate of that ticker (from live holdings); txs without a usable rate
-    // are skipped and surfaced in the card footer.
-    const eligibleTxs = filteredTransactions.filter((t) =>
-      PERF_ELIGIBLE_CLASSES.has(t.assetClass)
-    );
+    const eligibleTxs = pricedTransactions;
     const resolveFx = (tx) => {
-      if ((tx.currency || "USD") !== "BRL") return 1;
-      const fxRate = priceMap[(tx.ticker || "").toUpperCase()]?.fxRate;
-      return fxRate ? 1 / fxRate : null;
+      const rate = transactionRate(tx, fx.rates);
+      return rate ? 1 / rate : null;
     };
     const invested = investedSeries(dates, eligibleTxs, resolveFx);
     const withIncome = portfolioWithIncomeSeries(
@@ -2122,8 +2103,8 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
       date: d.date,
       dateTs: Date.parse(d.date),
       usd: d.usd,
-      invested: invested.series[i],
-      usdWithDividends: withIncome.series[i],
+      invested: invested.skipped ? null : invested.series[i],
+      usdWithDividends: incomeAvailable ? withIncome.series[i] : null,
     }));
     const lastUsd = [...rawData].reverse().find((d) => d.usd != null)?.usd ?? null;
     const xirrPct =
@@ -2138,7 +2119,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
       xirrPct,
       hasUsdSeries: lastUsd != null,
     };
-  }, [rawData, filteredTransactions, filteredDivEvents, priceMap]);
+  }, [rawData, pricedTransactions, filteredDivEvents, fx.rates, incomeAvailable]);
 
   const riskStats = useMemo(() => {
     const rows = sliceByPeriod(rawData, riskPeriod);
@@ -2194,7 +2175,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     [investedWindow, investedPeriod]
   );
 
-  const positionRows = useMemo(() => {
+  const { rows: positionRows, unpricedPositions } = useMemo(() => {
     const transactions = scopedTransactions;
     if (!transactions.length) return [];
     // Position Performance's Bank Bonds Current Value matches SimpleFin
@@ -2221,8 +2202,8 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
       if (tx.assetClass) pos.assetClass = tx.assetClass;
       const qty = Number(tx.qty) || 0;
       let price = Number(tx.price) || 0;
-      if (isBrazilianTicker(ticker)) {
-        const fxRate = priceMap[ticker]?.fxRate ?? null;
+      if (tx.side === "buy" && tx.currency === "BRL") {
+        const fxRate = transactionRate(tx, fx.rates);
         if (!fxRate) pos.noFx = true;
         else price = price / fxRate;
       }
@@ -2237,7 +2218,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
         const avgBefore = pos.totalQty > 0 ? pos.totalCost / pos.totalQty : 0;
         pos.totalQty -= qty;
         pos.totalCost -= avgBefore * qty;
-        if (pos.totalQty < 0.0001) { pos.totalQty = 0; pos.totalCost = 0; }
+        if (pos.totalQty < 0.0001) { pos.totalQty = 0; pos.totalCost = 0; pos.noFx = false; }
       }
     }
     const rows = [];
@@ -2262,13 +2243,13 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
         const totalGainLoss = totalValue - totalCost;
         const gainLossPct = totalCost > 0 ? (totalValue / totalCost - 1) * 100 : null;
         const yoc = divTtm != null && totalCost > 0 ? (divTtm / totalCost) * 100 : null;
-        rows.push({ ticker, assetClass, qty: bb.qty, avgCost, currentPrice: null, totalCost, totalValue, totalGainLoss, gainLossPct, divTtm, totalDiv, yoc });
+        rows.push({ ticker, assetClass, source: bb.marketValueSource, qty: bb.qty, avgCost, currentPrice: null, totalCost, totalValue, totalGainLoss, gainLossPct, divTtm, totalDiv, yoc });
         continue;
       }
 
       const entry = priceMap[ticker];
       const currentPrice = entry?.price;
-      if (currentPrice == null) continue;
+      if (!(currentPrice > 0)) continue;
       const avgCost = pos.totalCost / pos.totalQty;
       const totalCost = avgCost * pos.totalQty;
       const totalValue = currentPrice * pos.totalQty;
@@ -2293,14 +2274,15 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
       const canonical = computeBankBondsPrincipal(transactions);
       const diff = bbRowsCostSum - canonical;
       if (Math.abs(diff) > 0.01) {
-        console.warn(
-          `Bank Bonds cost mismatch: per-ticker total ${bbRowsCostSum.toFixed(2)} vs canonical ${canonical.toFixed(2)} — some redemption(s) may not have matched a known purchase`
-        );
+        console.warn("Bank bond detail does not match the ledger.");
       }
     }
 
-    return rows;
-  }, [scopedTransactions, priceMap, divByTicker, holdings]);
+    const shown = new Set(rows.map(row => row.ticker));
+    const unpricedPositions = Object.keys(positions).filter(ticker =>
+      positions[ticker].totalQty >= 0.0001 && !shown.has(ticker));
+    return { rows, unpricedPositions };
+  }, [scopedTransactions, priceMap, divByTicker, holdings, fx.rates]);
 
   const xAxis = useMemo(() => computeXAxis(chartData, period), [chartData, period]);
 
@@ -2393,28 +2375,6 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
 
   const lastDate = rawData.length > 0 ? rawData[rawData.length - 1].date : null;
 
-  // Live net worth: sum of all priced positions using current holdings prices.
-  // This matches the Position Performance total and is always up-to-date,
-  // unlike the chart's lastUSD which comes from cached historical candles.
-  const liveNetWorth = useMemo(
-    () => positionRows.length > 0 ? positionRows.reduce((s, r) => s + r.totalValue, 0) : null,
-    [positionRows]
-  );
-
-  // When the asset-class or ticker filter is active, the Net Worth KPI should
-  // reflect only the filtered positions (positionRows already carry ticker +
-  // assetClass). PositionPerformanceTable shares only the Dell exclusion.
-  const filteredNetWorth = useMemo(() => {
-    if (!filtersActive) return null;
-    return positionRows
-      .filter(
-        (r) =>
-          (assetClassFilter.size === 0 || assetClassFilter.has(r.assetClass)) &&
-          (tickerFilter.size === 0 || tickerFilter.has(r.ticker))
-      )
-      .reduce((s, r) => s + r.totalValue, 0);
-  }, [positionRows, assetClassFilter, tickerFilter, filtersActive]);
-
   // Shared card header button style (matches Rebalance Suggestions in Holdings tab).
   function cardHeaderStyle(open) {
     return {
@@ -2461,7 +2421,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
             }}
           >
             <TrendingUp size={14} strokeWidth={2} />
-            Portfolio Performance &amp; Net Worth
+            Performance of priced positions
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {perfLoading && (
@@ -2585,6 +2545,32 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
               </div>
             )}
 
+            {perfReady && meta?.coverage && (
+              <div style={{ color: T.textDim, fontSize: 12, marginBottom: 14, lineHeight: 1.65 }}>
+                {meta.coverage.priced.length} of {meta.coverage.total} tickers priced in this history
+                {lastDate && ` through ${fmtDateLabel(lastDate)}`}.
+                {!!meta.coverage.missing.length && <span style={{ color: T.gold }}>
+                  {" "}Missing price or FX on some dates for {meta.coverage.missing.join(", ")}.
+                </span>}
+                {!!meta.coverage.carried.length && <span>
+                  {" "}Prior close or FX used for {meta.coverage.carried.join(", ")}.
+                </span>}
+                <InfoHelp title="Price coverage">
+                  The chart covers available historical positions only. The full portfolio, including cash and
+                  manual balances, is in Holdings. Monthly snapshots are in Total Net Worth History.
+                  Trades use the execution FX rate or Frankfurter’s same-day USD/BRL reference.
+                </InfoHelp>
+                {fx.missing.length > 0 && <div role="status" style={{ color: T.gold }}>
+                  {fx.loading ? "Loading historical FX…" : <>
+                    FX pending on {fx.missing.length} trade date{fx.missing.length === 1 ? "" : "s"}.
+                    {!!analyticsBase?.investedSkipped && " Invested and trade XIRR are pending."}
+                    <button type="button" onClick={fx.retry} style={{ marginLeft: 8 }}>Retry FX</button>
+                  </>}
+                </div>}
+                {incomeState !== "ready" && <div role="status">Income data {incomeState}.</div>}
+              </div>
+            )}
+
             {perfReady && rawData.length === 0 && (
               <div
                 style={{
@@ -2596,7 +2582,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   color: T.textDim,
                 }}
               >
-                {filtersActive
+                {filtersActive && meta?.reason === "no-eligible-transactions"
                   ? "No transactions match the selected filters."
                   : meta?.reason === "no-eligible-transactions"
                   ? "No transactions in eligible asset classes (Stocks, BRA Stocks, Alternative, Real Estate, Bonds, Bank Bonds, BRA Fixed Income, Unallocated USD)."
@@ -2619,7 +2605,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                     gap: 8,
                   }}
                 >
-                  <div style={{ display: "flex", gap: 2 }}>
+                  <div style={{ display: "flex", gap: 2, flexWrap: "wrap" }}>
                     {PERIODS.map(({ label }) => {
                       const active = period === label;
                       return (
@@ -2645,9 +2631,10 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                     })}
                   </div>
 
-                  <div style={{ display: "flex", gap: 8 }}>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button
-                      onClick={() => setShowTotalReturn((v) => !v)}
+                      aria-pressed={showTotalReturn}
+                      onClick={() => { setComparing(false); setShowTotalReturn(v => !v); }}
                       style={{
                         fontFamily: FONT_MONO,
                         fontSize: 11,
@@ -2661,10 +2648,11 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                         transition: "color 0.15s, background 0.15s, border-color 0.15s",
                       }}
                     >
-                      {showTotalReturn ? "✓ Total Return" : "Show Total Return"}
+                      {showTotalReturn ? "← Position value" : "Include net income"}
                     </button>
                     <button
-                      onClick={() => setComparing((c) => !c)}
+                      aria-pressed={comparing}
+                      onClick={() => { setShowTotalReturn(false); setComparing(c => !c); }}
                       style={{
                         fontFamily: FONT_MONO,
                         fontSize: 11,
@@ -2678,7 +2666,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                         transition: "color 0.15s, background 0.15s, border-color 0.15s",
                       }}
                     >
-                      {comparing ? "← Net Worth" : "Compare vs S&P 500"}
+                      {comparing ? "← Position value" : "Compare vs SPY"}
                     </button>
                   </div>
                 </div>
@@ -2693,18 +2681,23 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   }}
                 >
                   <KpiCard
-                    label={filtersActive ? "Net Worth (filtered)" : "Net Worth"}
-                    value={valuesHidden ? "$ ••••" : fmtUSD(filtersActive ? filteredNetWorth : (liveNetWorth ?? lastUSD))}
+                    label="Priced positions"
+                    value={valuesHidden ? "$ ••••" : fmtUSD(lastUSD)}
                     color={T.text}
                   />
                   <KpiCard
-                    label={`Portfolio ${period}`}
+                    label={`Price return ${period}`}
                     value={fmt(lastPortfolio)}
                     color={kpiColor(lastPortfolio)}
                   />
+                  {!comparing && <KpiCard
+                    label={`Net income ${period}`}
+                    value={valuesHidden ? "$ ••••" : fmtPrice(netIncome)}
+                    color={kpiColor(netIncome)}
+                  />}
                   {showTotalReturn && (
                     <KpiCard
-                      label={`Total Return ${period}`}
+                      label={`With income ${period}`}
                       value={fmt(lastTotalReturn)}
                       color={kpiColor(lastTotalReturn)}
                     />
@@ -2712,13 +2705,13 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   {comparing && (
                     <>
                       <KpiCard
-                        label={`S&P 500 ${period}`}
+                        label={`SPY ${period}`}
                         value={fmt(lastSpy)}
                         color={kpiColor(lastSpy)}
                       />
                       <KpiCard
-                        label="Alpha"
-                        value={fmt(alpha)}
+                        label="Difference (pp)"
+                        value={alpha == null ? "—" : fmt(alpha).replace("%", " pp")}
                         color={kpiColor(alpha)}
                       />
                     </>
@@ -2797,7 +2790,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                           <Line
                             type="monotone"
                             dataKey="portfolio"
-                            name="Portfolio"
+                            name="Price return"
                             stroke={T.blue}
                             strokeWidth={2}
                             dot={false}
@@ -2807,7 +2800,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                             <Line
                               type="monotone"
                               dataKey="totalReturn"
-                              name="Total Return"
+                              name="With net income"
                               stroke={T.green}
                               strokeWidth={2}
                               dot={false}
@@ -2818,7 +2811,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                             <Line
                               type="monotone"
                               dataKey="spy"
-                              name="S&P 500"
+                              name="SPY"
                               stroke={T.orange}
                               strokeWidth={2}
                               dot={false}
@@ -2830,7 +2823,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                         <Line
                           type="monotone"
                           dataKey="usd"
-                          name="Portfolio"
+                          name="Priced positions"
                           stroke={T.blue}
                           strokeWidth={2}
                           dot={false}
@@ -2841,8 +2834,15 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   </ResponsiveContainer>
                 </div>
 
-                <InfoHelp title="Total Return">
-                  Total Return includes US dividends only (BRA and fixed income excluded).
+                {showTotalReturn && incomeAvailable && lastTotalReturn == null &&
+                  <div role="status" style={{ color: T.gold, fontSize: 12 }}>Return unavailable for income received without an opening balance.</div>}
+                <InfoHelp title="How returns are calculated">
+                  Price return marks the previous close’s positions at each new close, including positions
+                  sold that day. Trades affect the next day’s exposure. Execution differences and fees
+                  enter trade XIRR only. SPY and the portfolio are compared on price alone.
+                  Net income counts received USD dividends and interest less withholding for priced
+                  tickers after the window’s first close. The income return adds each day’s net receipts
+                  divided by the previous closing value to that day’s price return, then compounds daily.
                 </InfoHelp>
               </>
             )}
@@ -2850,6 +2850,12 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
         )}
       </section>
 
+      {perfReady && (positionRows.length > 0 || unpricedPositions.length > 0) && (
+        <div style={{ fontSize: 12, color: T.textDim, marginTop: 20 }}>
+          Live positions · {positionRows.length} of {positionRows.length + unpricedPositions.length} valued.
+          {!!unpricedPositions.length && <span style={{ color: T.gold }}> Pending price or FX for {unpricedPositions.join(", ")}.</span>}
+        </div>
+      )}
       {/* Position Performance card */}
       {perfReady && positionRows.length > 0 && (
         <PositionPerformanceTable
@@ -2898,7 +2904,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                 <>
               <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
                 <KpiCard
-                  label="XIRR (Since Inception)"
+                  label="Trade XIRR (all time)"
                   value={fmt(analyticsBase.xirrPct)}
                   color={kpiColor(analyticsBase.xirrPct)}
                 />
@@ -2978,7 +2984,9 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
               <InfoHelp title="Risk & Drawdown">
                 Metrics over the selected window, from the daily TWR series (same asset universe
                 as the chart above — the Asset Class/Ticker chips up top apply here too).
-                XIRR is always since inception; BRL cashflows convert at each ticker's current FX rate.
+                Trade XIRR annualizes buys, sales, fees and the last priced position value since inception.
+                It excludes separate income, deposits and withdrawals. BRL trades use the execution rate
+                or Frankfurter’s date-specific reference. Missing FX leaves XIRR pending.
               </InfoHelp>
                 </>
               )}
@@ -3074,6 +3082,8 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
           </button>
           {investedOpen && (
             <div style={cardBodyStyle}>
+              {!!analyticsBase.investedSkipped &&
+                <div role="status" style={{ color: T.gold, fontSize: 12 }}>Invested is pending historical FX.</div>}
               <PeriodPills value={investedPeriod} onChange={setInvestedPeriod} />
               <div style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
                 <div style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase", color: T.textDim, marginBottom: 8, paddingLeft: 8 }}>
@@ -3113,12 +3123,14 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                             <div style={{ color: T.blue }}>Value: {fmtUSD(payload[0].payload.usd)}</div>
                             <div style={{ color: T.gold }}>Invested: {fmtUSD(payload[0].payload.invested)}</div>
                             <div style={{ color: T.green }}>Value + Income: {fmtUSD(payload[0].payload.usdWithDividends)}</div>
+                            {payload[0].payload.invested != null && <>
                             <div style={{ color: kpiColor((payload[0].payload.usd ?? 0) - (payload[0].payload.invested ?? 0)) }}>
                               Gain: {fmtUSD((payload[0].payload.usd ?? 0) - (payload[0].payload.invested ?? 0))}
                             </div>
                             <div style={{ color: kpiColor(payload[0].payload.usdWithDividends == null ? null : payload[0].payload.usdWithDividends - payload[0].payload.invested) }}>
                               Total Gain: {fmtUSD(payload[0].payload.usdWithDividends == null ? null : payload[0].payload.usdWithDividends - payload[0].payload.invested)}
                             </div>
+                            </>}
                           </div>
                         ) : null
                       }
@@ -3138,7 +3150,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                 {analyticsBase.incomeSkippedCurrency > 0 &&
                   ` ${analyticsBase.incomeSkippedCurrency} income event${analyticsBase.incomeSkippedCurrency !== 1 ? "s" : ""} skipped (currency is not USD).`}
                 {analyticsBase.investedSkipped > 0 &&
-                  ` ${analyticsBase.investedSkipped} BRL transaction${analyticsBase.investedSkipped !== 1 ? "s" : ""} skipped (no live FX rate for the ticker).`}
+                  ` ${analyticsBase.investedSkipped} BRL transaction${analyticsBase.investedSkipped !== 1 ? "s" : ""} pending historical FX.`}
               </InfoHelp>
             </div>
           )}
@@ -3163,7 +3175,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
               </div>
             ) : nwHistory.length === 0 ? (
               <div style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
-                No snapshots yet. <InfoHelp title="Net worth snapshots">Your total net worth, including Cash, Unallocated and BRA Fixed Income, is recorded automatically once per month when you open the app. History builds from now on.</InfoHelp>
+                No snapshots yet. <InfoHelp title="Net worth snapshots">Your total net worth includes Cash, Unallocated and BRA Fixed Income. Only complete valuations update the monthly snapshot. History builds from now on.</InfoHelp>
               </div>
             ) : (
               <>
