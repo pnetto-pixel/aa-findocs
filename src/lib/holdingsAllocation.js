@@ -1,3 +1,5 @@
+import { groupTickers } from "./groupTickers.js";
+
 export const tickerKey = value => String(value || "").trim().toUpperCase();
 export const classKey = value => String(value || "").trim().toLowerCase();
 export const isCashHolding = h => h.type === "manual" && classKey(h.assetClass) === "cash";
@@ -51,7 +53,7 @@ export function withoutAllocationCash(allocation) {
 export function rebalanceExclusionOptions(allocation) {
   const targeted = allocation.rows.filter(row => row.classId !== "cash" && row.rawTarget > 0);
   return {
-    tickers: [...new Set(targeted.map(row => row.ticker).filter(Boolean))].map(ticker => [ticker, ticker]),
+    tickerGroups: groupTickers(targeted),
     classes: [...new Map(targeted.map(row => [row.classId, row.assetClass]))].sort(([a], [b]) => compare(a, b)),
   };
 }

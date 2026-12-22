@@ -1,3 +1,4 @@
+import { FilterOptions } from "./PortfolioFilters.jsx";
 import { useState } from "react";
 import InfoHelp from "./InfoHelp.jsx";
 
@@ -20,37 +21,31 @@ export function PurchaseExclusions({ settings, options }) {
   const { preferences, save, phase } = settings;
   const [filter, setFilter] = useState("");
   const search = filter.trim().toLowerCase();
-  const groups = [
-    { name: "Tickers", key: "excludeTickers", options: options.tickers },
-    { name: "Asset classes", key: "excludeClasses", options: options.classes },
-  ];
-  const excluded = groups.flatMap(group =>
-    group.options.filter(([id]) => preferences[group.key].includes(id)).map(([, label]) => label));
-  const visible = groups.map(group => ({ ...group, options: group.options.filter(([id, label]) =>
-    `${id} ${label}`.toLowerCase().includes(search)) }));
+  const matches = value => value.toLowerCase().includes(search);
+  const fullTickers = options.tickerGroups.flatMap(([, values]) => values);
+  const groups = options.tickerGroups.map(([name, values]) => [
+    name, matches(name) ? values : values.filter(matches),
+  ]).filter(([, values]) => values.length);
+  const classLabels = new Map(options.classes);
+  const classes = [...classLabels.keys()].filter(id => matches(id) || matches(classLabels.get(id)));
+  const excluded = [...fullTickers.filter(ticker => preferences.excludeTickers.includes(ticker)),
+    ...options.classes.filter(([id]) => preferences.excludeClasses.includes(id)).map(([, label]) => label)];
 
-  return <details style={{ color: dim, fontSize: 13, marginBottom: 12 }}>
-    <summary style={{ cursor: "pointer", overflowWrap: "anywhere" }}>
-      Exclusions{excluded.length > 0 && <span style={{ color: "#ece8e0" }}>: {excluded.join(", ")}</span>}
-    </summary>
-    <div style={{ marginTop: 8, padding: 10, border: "1px solid #222831", borderRadius: 4 }}>
-      <input type="search" aria-label="Search exclusions" placeholder="Search tickers or classes" style={{ ...control, width: "100%" }}
-        value={filter} onChange={event => setFilter(event.target.value)} />
-      <div style={{ maxHeight: 190, overflowY: "auto", margin: "6px 0" }}>
-        {visible.every(group => !group.options.length) && <div>{search ? "No matching targets." : "No allocation targets to exclude."}</div>}
-        {visible.filter(group => group.options.length).map(group => <fieldset key={group.key}
-          style={{ border: 0, margin: "0 0 6px", padding: 0 }}>
-          <legend>{group.name}</legend>
-          {group.options.map(([id, label]) => <label key={id} style={{ display: "block", padding: "3px 0", color: "#ece8e0" }}>
-            <input type="checkbox" disabled={phase !== "ready"} checked={preferences[group.key].includes(id)}
-              onChange={event => save({ [group.key]: event.target.checked
-                ? [...preferences[group.key], id] : preferences[group.key].filter(key => key !== id) })} /> {label}
-          </label>)}
-        </fieldset>)}
-      </div>
-      <label><input type="checkbox" disabled={phase !== "ready"} checked={preferences.washProtection}
-        onChange={event => save({ washProtection: event.target.checked })} /> Exclude active wash sale warnings</label>
-      <InfoHelp title="Wash sale warnings">The warning uses recorded harvesting sales and covers the sale day through day 30. It cannot establish complete tax compliance.</InfoHelp>
+  return <details className="exclusion-filter">
+    <summary>Exclusions{excluded.length > 0 && " · " + excluded.length}</summary>
+    <input type="search" className="filter-search" aria-label="Search exclusions" placeholder="Search tickers or classes"
+      value={filter} onChange={event => setFilter(event.target.value)} />
+    <div className="exclusion-options">
+      <div className="filter-section-label">Ticker</div>
+      <FilterOptions groups={groups} fullOptions={fullTickers} selected={new Set(preferences.excludeTickers)}
+        onChange={next => save({ excludeTickers: [...next] })} emptyMeansAll={false} disabled={phase !== "ready"} />
+      <div className="filter-section-label">Class</div>
+      <FilterOptions options={classes} fullOptions={[...classLabels.keys()]} selected={new Set(preferences.excludeClasses)}
+        onChange={next => save({ excludeClasses: [...next] })} optionLabel={id => classLabels.get(id)}
+        emptyMeansAll={false} disabled={phase !== "ready"} />
     </div>
+    <label><input type="checkbox" disabled={phase !== "ready"} checked={preferences.washProtection}
+      onChange={event => save({ washProtection: event.target.checked })} /> Exclude active wash sale warnings</label>
+    <InfoHelp title="Wash sale warnings">The warning uses recorded harvesting sales and covers the sale day through day 30. It cannot establish complete tax compliance.</InfoHelp>
   </details>;
 }

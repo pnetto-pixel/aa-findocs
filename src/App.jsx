@@ -1,3 +1,4 @@
+import { SingleFilter } from "./PortfolioFilters.jsx";
 import { useDialog } from "./useDialog.js";
 import InfoHelp from "./InfoHelp.jsx";
 import { PreferenceStatus, PurchaseExclusions } from "./RebalanceControls.jsx";
@@ -3568,7 +3569,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 syncState==="saving" ? "Saving…" : "Saving paused"}
               {auth.feedOwner ? " / "+feedStatus : ""}
             </div>
-            <div className="page-heading">
             <h1
               style={{
                 fontFamily: FONT_DISPLAY,
@@ -3592,8 +3592,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 ? "Contributions"
                 : "Holdings"}
             </h1>
-            <MobileNav view={activeView} navigate={setActiveView} />
-            </div>
             {/* View switcher */}
             <div className="desktop-tabs"
               style={{
@@ -3647,6 +3645,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               })}
             </div>
           </header>
+          <MobileNav view={activeView} navigate={setActiveView} />
           <SaveWarning saver={saver} />
           {activeView==="dashboard" && (!coverage.complete || snapshotError) && (
             <div className="helper warn" role="status">
@@ -4166,66 +4165,20 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     }}
                   />
                   <input
+                    className="filter-search"
+                    aria-label="Filter by ticker or name"
                     placeholder="Filter by ticker or name"
                     value={filterText}
                     onChange={(e) => setFilterText(e.target.value)}
-                    style={{
-                      background: T.cardElev,
-                      border: `1px solid ${T.border}`,
-                      color: T.text,
-                      padding: "8px 10px 8px 28px",
-                      fontSize: 12,
-                      fontFamily: FONT_MONO,
-                      borderRadius: 2,
-                      width: "100%",
-                    }}
                   />
                 </div>
-                <select
-                  value={visibleFilterClass}
-                  onChange={(e) => setFilterClass(e.target.value)}
-                  style={{
-                    background: T.cardElev,
-                    border: `1px solid ${T.border}`,
-                    color: visibleFilterClass ? T.text : T.textFaint,
-                    padding: "8px 10px",
-                    fontSize: 11,
-                    fontFamily: FONT_MONO,
-                    borderRadius: 2,
-                    flex: "1 1 110px",
-                    minWidth: 110,
-                  }}
-                >
-                  <option value="">All classes</option>
-                  {assetClassOptions.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
-                  style={{
-                    background: T.cardElev,
-                    border: `1px solid ${T.border}`,
-                    color: sortBy !== "default" ? T.text : T.textFaint,
-                    padding: "8px 10px",
-                    fontSize: 11,
-                    fontFamily: FONT_MONO,
-                    borderRadius: 2,
-                    flex: "1 1 110px",
-                    minWidth: 110,
-                  }}
-                >
-                  <option value="gap_desc">Underweight → Overweight</option>
-                  <option value="gap">Overweight → Underweight</option>
-                  <option value="value_desc">Value high→low</option>
-                  <option value="value">Value low→high</option>
-                  <option value="name">Name A→Z</option>
-                  <option value="name_desc">Name Z→A</option>
-                  <option value="default">Insertion order</option>
-                </select>
+                <SingleFilter label="Class" value={visibleFilterClass} defaultValue="" onChange={setFilterClass}
+                  options={[["", "All"], ...assetClassOptions.map(name => [name, name])]} />
+                <SingleFilter label="Sort" value={sortBy} defaultValue="gap_desc" onChange={setSortBy} options={[
+                  ["gap_desc", "Underweight → Overweight"], ["gap", "Overweight → Underweight"],
+                  ["value_desc", "Value high → low"], ["value", "Value low → high"],
+                  ["name", "Name A → Z"], ["name_desc", "Name Z → A"], ["default", "Insertion order"],
+                ]} />
                 {hasActiveFilter && (
                   <button
                     onClick={() => {
@@ -6661,40 +6614,44 @@ function SyncIndicator({ state, lastSavedAt }) {
   let spinning = false;
 
   if (state === "loading") {
-    icon = <RefreshCw size={11} />;
+    icon = <RefreshCw size={16} />;
     title = "Loading from server…";
     spinning = true;
   } else if (state === "saving") {
-    icon = <Cloud size={11} />;
+    icon = <Cloud size={16} />;
     color = T.gold;
     title = "Saving…";
   } else if (state === "synced") {
-    icon = <Cloud size={11} />;
+    icon = <Cloud size={16} />;
     color = T.green;
     title = lastSavedAt
       ? `Synced · last saved ${new Date(lastSavedAt).toLocaleTimeString()}`
       : "Synced";
   } else if (state==="offline" || state==="conflict") {
-    icon=<CloudOff size={11}/>;
+    icon=<CloudOff size={16}/>;
     color=T.red;
     title="Unsaved changes — review before leaving.";
   } else {
-    icon = <Cloud size={11} />;
+    icon = <Cloud size={16} />;
     title = "";
   }
 
   return (
     <div
       title={title}
+      className="account-sync"
+      role="img"
+      aria-label={title || "Cloud sync"}
       style={{
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "6px 8px",
+        width: 44,
+        height: 44,
         border: `1px solid ${T.border}`,
         color,
         background: "transparent",
-        borderRadius: 2,
+        flexShrink: 0,
       }}
     >
       <span className={spinning ? "spin" : ""} style={{ display: "flex" }}>

@@ -1,3 +1,4 @@
+import { SingleFilter } from "./PortfolioFilters.jsx";
 import { apiFetch } from "./lib/apiClient.js";
 // src/Events.jsx
 // Tab: Events — calendar of ex-dividends, payouts, earnings, and splits
@@ -413,30 +414,6 @@ function GroupHeader({ label, collapsed, onToggle }) {
   );
 }
 
-function FilterPill({ label, active, onClick }) {
-  return (
-    <button
-      onClick={onClick}
-      style={{
-        background: "transparent",
-        border: "none",
-        padding: "5px 12px",
-        cursor: "pointer",
-        fontFamily: FONT_MONO,
-        fontSize: 11,
-        letterSpacing: "0.12em",
-        textTransform: "uppercase",
-        color: active ? T.gold : T.textDim,
-        borderBottom: active ? `2px solid ${T.gold}` : "2px solid transparent",
-        whiteSpace: "nowrap",
-        flexShrink: 0,
-      }}
-    >
-      {label}
-    </button>
-  );
-}
-
 // ── Main component ────────────────────────────────────────────────────────────
 
 export default function EventsView({ auth, onAuthFail, valuesHidden }) {
@@ -600,30 +577,9 @@ export default function EventsView({ auth, onAuthFail, valuesHidden }) {
   // ── Render ───────────────────────────────────────────────────────────────────
   return (
     <div style={{ paddingBottom: 40 }}>
-      {/* Type filter pills */}
-      <div
-        style={{
-          display: "flex",
-          gap: 0,
-          marginBottom: 20,
-          marginTop: 8,
-          overflowX: "auto",
-          overflowY: "hidden",
-          touchAction: "pan-x",
-          WebkitOverflowScrolling: "touch",
-          scrollbarWidth: "none",
-          msOverflowStyle: "none",
-          borderBottom: `1px solid ${T.borderSoft}`,
-        }}
-      >
-        {FILTER_TYPES.map((label) => (
-          <FilterPill
-            key={label}
-            label={label}
-            active={filterType === label}
-            onClick={() => setFilterType(label)}
-          />
-        ))}
+      <div style={{ margin: "8px 0 20px" }}>
+        <SingleFilter label="Type" value={filterType} defaultValue="All" onChange={setFilterType}
+          options={FILTER_TYPES.map(type => [type, type])} />
       </div>
 
       {/* Empty state */}

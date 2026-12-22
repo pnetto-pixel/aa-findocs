@@ -1,3 +1,4 @@
+import { groupTickers, MultiFilter, FilterButton, FilterOptions, SingleFilter, SortFilterPanel } from "./PortfolioFilters.jsx";
 import { apiFetch } from "./lib/apiClient.js";
 import InfoHelp from "./InfoHelp.jsx";
 // src/Dividends.jsx
@@ -9,7 +10,7 @@ import InfoHelp from "./InfoHelp.jsx";
 // Dividend History: full audit table of every payment.
 
 import { useState, useEffect, useMemo, useRef, Fragment } from "react";
-import { ChevronDown, ChevronRight, TrendingUp, BarChart2, Receipt, Filter, Calendar } from "lucide-react";
+import { ChevronDown, ChevronRight, TrendingUp, BarChart2, Receipt, Calendar } from "lucide-react";
 import {
   BarChart,
   Bar,
@@ -339,153 +340,6 @@ function KpiCard({ label, value, color, yoy, sub }) {
   );
 }
 
-// Multi-select filter chip: trigger button + own popover (checkboxes, Clear + × header).
-// Avoids native <select multiple>, whose iOS picker sheet can't be customized.
-function FilterMultiSelect({ label, options, selected, onChange }) {
-  const [open, setOpen] = useState(false);
-  const [rect, setRect] = useState(null);
-  const wrapRef = useRef(null);
-  const btnRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    function handle(e) {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
-    }
-    function reposition() {
-      if (btnRef.current) setRect(btnRef.current.getBoundingClientRect());
-    }
-    reposition();
-    document.addEventListener("mousedown", handle);
-    document.addEventListener("touchstart", handle);
-    window.addEventListener("resize", reposition);
-    window.addEventListener("scroll", reposition, true);
-    return () => {
-      document.removeEventListener("mousedown", handle);
-      document.removeEventListener("touchstart", handle);
-      window.removeEventListener("resize", reposition);
-      window.removeEventListener("scroll", reposition, true);
-    };
-  }, [open]);
-
-  const active = selected.size > 0;
-  const triggerText = active ? [...selected].sort().join(", ") : label;
-
-  const POPOVER_W = "min(200px, calc(100vw - 16px))";
-  const POPOVER_W_PX = Math.min(200, (typeof window !== "undefined" ? window.innerWidth : 320) - 16);
-  const posStyle = rect
-    ? {
-        position: "fixed",
-        top: rect.bottom + 4,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - POPOVER_W_PX - 8)),
-        zIndex: 50,
-        width: POPOVER_W,
-      }
-    : { display: "none" };
-
-  return (
-    <div ref={wrapRef} style={{ position: "relative" }}>
-      <button
-        ref={btnRef}
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          background: T.cardElev,
-          border: `1px solid ${active ? T.gold : T.border}`,
-          borderRadius: 4,
-          color: T.text,
-          fontFamily: FONT_MONO,
-          fontSize: 12,
-          padding: "5px 10px",
-          cursor: "pointer",
-          display: "flex",
-          alignItems: "center",
-          gap: 6,
-          maxWidth: 160,
-        }}
-      >
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{triggerText}</span>
-        <span style={{ color: T.textDim, fontSize: 9 }}>▾</span>
-      </button>
-      {open && (
-        <div
-          style={{
-            ...posStyle,
-            maxHeight: 280,
-            overflowY: "auto",
-            background: T.cardElev,
-            border: `1px solid ${T.border}`,
-            borderRadius: 4,
-            boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-          }}
-        >
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              padding: "8px 10px",
-              borderBottom: `1px solid ${T.border}`,
-              position: "sticky",
-              top: 0,
-              background: T.cardElev,
-            }}
-          >
-            <button
-              onClick={() => onChange(new Set())}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: T.gold,
-                fontFamily: FONT_MONO,
-                fontSize: 10,
-                letterSpacing: "0.1em",
-                textTransform: "uppercase",
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              Clear
-            </button>
-            <button
-              onClick={() => setOpen(false)}
-              style={{
-                background: "transparent",
-                border: "none",
-                color: T.textDim,
-                fontSize: 16,
-                lineHeight: 1,
-                cursor: "pointer",
-                padding: 0,
-              }}
-            >
-              ×
-            </button>
-          </div>
-          {options.map((opt) => (
-            <label
-              key={opt}
-              style={{ display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", cursor: "pointer", borderBottom: `1px solid ${T.border}` }}
-            >
-              <input
-                type="checkbox"
-                checked={selected.has(opt)}
-                onChange={() => {
-                  const next = new Set(selected);
-                  if (next.has(opt)) next.delete(opt);
-                  else next.add(opt);
-                  onChange(next);
-                }}
-                style={{ accentColor: T.gold }}
-              />
-              <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>{opt}</span>
-            </label>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ── Asset class grouping helper ───────────────────────────────────────────────
 
 // Returns an array of group objects for collapsible class-mode rendering.
@@ -522,90 +376,6 @@ function buildClassGroups(rows, transactions) {
   }));
 }
 
-// Filter-only popover for the Ticker column header. Anchored to the clicked
-// filter icon (position: fixed, clamped to viewport). Independent of sort,
-// which stays on the header text click (handleSort).
-function TickerFilterPopover({ anchor, onClose, options, selected, onChange }) {
-  const ref = useRef(null);
-
-  useEffect(() => {
-    function handle(e) {
-      if (ref.current && !ref.current.contains(e.target) && !(anchor && anchor.contains(e.target))) {
-        onClose();
-      }
-    }
-    document.addEventListener("mousedown", handle);
-    document.addEventListener("touchstart", handle);
-    return () => {
-      document.removeEventListener("mousedown", handle);
-      document.removeEventListener("touchstart", handle);
-    };
-  }, [onClose, anchor]);
-
-  const rect = anchor?.getBoundingClientRect();
-  const POPOVER_W = 180;
-  const posStyle = rect
-    ? {
-        position: "fixed",
-        top: rect.bottom + 4,
-        left: Math.max(8, Math.min(rect.left, window.innerWidth - POPOVER_W - 8)),
-        zIndex: 50,
-        width: POPOVER_W,
-      }
-    : { display: "none" };
-
-  return (
-    <div
-      ref={ref}
-      style={{
-        ...posStyle,
-        background: T.cardElev,
-        border: `1px solid ${T.border}`,
-        boxShadow: "0 8px 24px rgba(0,0,0,0.5)",
-        padding: 10,
-        maxHeight: 280,
-        overflowY: "auto",
-      }}
-    >
-      <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-        <button
-          onClick={() => onChange(new Set(options))}
-          style={{ background: "transparent", border: "none", color: T.gold, fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.15em", textTransform: "uppercase", cursor: "pointer", padding: 0 }}
-        >
-          All
-        </button>
-        <button
-          onClick={() => onChange(new Set())}
-          style={{ background: "transparent", border: "none", color: T.textDim, fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.15em", textTransform: "uppercase", cursor: "pointer", padding: 0 }}
-        >
-          Clear
-        </button>
-      </div>
-      {options.map((opt) => (
-        <label key={opt} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={selected.has(opt)}
-            onChange={() => {
-              const next = new Set(selected);
-              next.has(opt) ? next.delete(opt) : next.add(opt);
-              onChange(next);
-            }}
-            style={{ accentColor: T.gold }}
-          />
-          <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>{opt}</span>
-        </label>
-      ))}
-    </div>
-  );
-}
-
-// Wraps a horizontally-scrollable table with edge fades (always shown while
-// the content overflows) and a one-shot animated "Swipe" hint pill that
-// teaches the horizontal-scroll gesture. Fades are persistent; the pill
-// keeps bouncing to draw attention until the user actually scrolls
-// horizontally, then it's dismissed globally (localStorage flag, no
-// per-user scoping - low-risk UI preference).
 const SCROLL_HINT_SEEN_KEY = "scrollHintSeen";
 
 function ScrollHintTable({ children, style, leftFadeOffset = 0, fadeBg = T.card }) {
@@ -762,12 +532,10 @@ function PositionDividendsTable({ rows, transactions, valuesHidden, open, onTogg
   const [groupMode, setGroupMode] = useState("class");
   const [collapsedClasses, setCollapsedClasses] = useState(() => new Set());
   const [tickerFilter, setTickerFilter] = useState(() => new Set());
-  const [tickerFilterOpen, setTickerFilterOpen] = useState(false);
-  const tickerFilterIconRef = useRef(null);
-
-  // Ticker universe for the filter popover - always derived from the
-  // unfiltered rows so the popover lists every ticker, not just visible ones.
-  const allTickers = useMemo(() => [...new Set(rows.map((r) => r.ticker))].sort(), [rows]);
+  const tickerGroups = useMemo(() => {
+    const visibleTickers = new Set(rows.map(row => row.ticker));
+    return groupTickers([...rows, ...transactions.filter(tx => visibleTickers.has(tx.ticker))]);
+  }, [rows, transactions]);
 
   const filteredRows = useMemo(
     () => (tickerFilter.size === 0 ? rows : rows.filter((r) => tickerFilter.has(r.ticker))),
@@ -1025,15 +793,9 @@ function PositionDividendsTable({ rows, transactions, valuesHidden, open, onTogg
                       {col.label}
                       <span style={{ opacity: col.key === sortCol ? 0.9 : 0.35 }}>{sortIndicator(col.key)}</span>
                       {col.key === "ticker" && (
-                        <span
-                          ref={tickerFilterIconRef}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setTickerFilterOpen((v) => !v);
-                          }}
-                          style={{ display: "inline-flex", marginLeft: 6, verticalAlign: "middle", cursor: "pointer" }}
-                        >
-                          <Filter size={11} color={tickerFilter.size > 0 ? T.gold : T.textFaint} />
+                        <span className="position-ticker-filter">
+                          <MultiFilter label="Ticker" groups={tickerGroups} selected={tickerFilter}
+                            onChange={setTickerFilter} />
                         </span>
                       )}
                     </th>
@@ -1087,15 +849,6 @@ function PositionDividendsTable({ rows, transactions, valuesHidden, open, onTogg
         </div>
       )}
 
-      {tickerFilterOpen && (
-        <TickerFilterPopover
-          anchor={tickerFilterIconRef.current}
-          onClose={() => setTickerFilterOpen(false)}
-          options={allTickers}
-          selected={tickerFilter}
-          onChange={setTickerFilter}
-        />
-      )}
     </div>
   );
 }
@@ -1637,28 +1390,10 @@ function YearVsYearTable({ events, transactions, valuesHidden, open, onToggle })
           ) : (
             <>
               <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", flexWrap: "wrap" }}>
-                <select
-                  value={effectiveMonth ?? ""}
-                  onChange={e => setSelectedMonth(Number(e.target.value))}
-                  style={{
-                    background: T.cardElev,
-                    border: `1px solid ${T.border}`,
-                    borderRadius: 4,
-                    color: T.text,
-                    fontFamily: FONT_MONO,
-                    fontSize: 12,
-                    padding: "6px 10px",
-                    cursor: "pointer",
-                    outline: "none",
-                    appearance: "auto",
-                  }}
-                >
-                  {months.map(m => (
-                    <option key={m} value={m}>
-                      {new Date(curYear, m - 1, 1).toLocaleDateString("en-US", { month: "long" })}
-                    </option>
-                  ))}
-                </select>
+                <SingleFilter label="Month" value={effectiveMonth} onChange={setSelectedMonth}
+                  options={months.map(month => [month,
+                    new Date(curYear, month - 1, 1).toLocaleDateString("en-US", { month: "long" }),
+                  ])} />
               </div>
 
               {tickerRows.length === 0 ? (
@@ -1736,79 +1471,16 @@ function YearVsYearTable({ events, transactions, valuesHidden, open, onToggle })
 
 // ── Dividend History (audit) table ────────────────────────────────────────────
 
-function DivHistPopover({ anchor, onClose, sortDir, onSort, filterable, options, selected, onChange, dateMonths, setDateMonths, dateOptions }) {
-  const isDateFilter = !!dateMonths;
-  const ref = useRef(null);
-  useEffect(() => {
-    function handle(e) {
-      if (ref.current && !ref.current.contains(e.target)) onClose();
-    }
-    document.addEventListener("mousedown", handle);
-    document.addEventListener("touchstart", handle);
-    return () => {
-      document.removeEventListener("mousedown", handle);
-      document.removeEventListener("touchstart", handle);
-    };
-  }, [onClose]);
-
-  const rect = anchor?.getBoundingClientRect();
-  const POPOVER_W = 220;
-  const posStyle = rect
-    ? { position: "fixed", top: rect.bottom + 4, left: Math.max(8, Math.min(rect.left, window.innerWidth - POPOVER_W - 8)), zIndex: 50, width: POPOVER_W }
-    : { display: "none" };
-
-  const secLabel = { fontFamily: FONT_MONO, fontSize: 9, letterSpacing: "0.2em", color: T.textFaint, textTransform: "uppercase", marginBottom: 8 };
-  const linkBtn = (color) => ({ background: "transparent", border: "none", color, fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.15em", textTransform: "uppercase", cursor: "pointer", padding: 0 });
-
-  function SortBtn({ dir, label }) {
-    const active = sortDir === dir;
-    return (
-      <button onClick={() => onSort(dir)} style={{ flex: 1, background: active ? "rgba(201,169,97,0.12)" : "transparent", border: `1px solid ${active ? T.gold : T.border}`, color: active ? T.gold : T.textDim, padding: "8px 6px", fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", cursor: "pointer" }}>
-        {label}
-      </button>
-    );
-  }
-
-  return (
-    <div ref={ref} style={{ ...posStyle, background: T.cardElev, border: `1px solid ${T.border}`, boxShadow: "0 8px 24px rgba(0,0,0,0.5)", padding: 12, maxHeight: 360, overflowY: "auto" }}>
-      <div style={secLabel}>Sort</div>
-      <div style={{ display: "flex", gap: 6, marginBottom: 12 }}>
-        <SortBtn dir="asc" label="↑ Asc" />
-        <SortBtn dir="desc" label="↓ Desc" />
-      </div>
-
-      {filterable && isDateFilter && (
-        <>
-          <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
-          <div style={secLabel}>Filter by month</div>
-          <DateMonthPicker
-            dateOptions={dateOptions}
-            selectedMonths={dateMonths}
-            onChange={setDateMonths}
-            T={T}
-            FONT_MONO={FONT_MONO}
-          />
-        </>
-      )}
-
-      {filterable && !isDateFilter && options && (
-        <>
-          <div style={{ height: 1, background: T.border, marginBottom: 12 }} />
-          <div style={secLabel}>Filter</div>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8 }}>
-            <button onClick={() => onChange(new Set(options))} style={linkBtn(T.gold)}>All</button>
-            <button onClick={() => onChange(new Set())} style={linkBtn(T.textDim)}>None</button>
-          </div>
-          {options.map(opt => (
-            <label key={opt} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", cursor: "pointer" }}>
-              <input type="checkbox" checked={selected.has(opt)} onChange={() => { const n = new Set(selected); n.has(opt) ? n.delete(opt) : n.add(opt); onChange(n); }} style={{ accentColor: T.gold }} />
-              <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>{opt}</span>
-            </label>
-          ))}
-        </>
-      )}
-    </div>
-  );
+function DivHistPopover({ anchor, onClose, label, sortDir, onSort, groups, selected, onChange,
+  dateMonths, setDateMonths, dateOptions }) {
+  return <SortFilterPanel anchor={anchor} label={label} onClose={onClose} sortDir={sortDir} onSort={onSort}>
+    {dateMonths && <>
+      <div className="filter-section-label">Filter by month</div>
+      <DateMonthPicker dateOptions={dateOptions} selectedMonths={dateMonths} onChange={setDateMonths}
+        T={T} FONT_MONO={FONT_MONO} />
+    </>}
+    {groups && <FilterOptions groups={groups} selected={selected} onChange={onChange} />}
+  </SortFilterPanel>;
 }
 
 function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
@@ -1817,7 +1489,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
   const [sort, setSort] = useState({ col: "date", dir: "desc" });
   const [filters, setFilters] = useState({ ticker: new Set(), dateMonths: new Set() });
 
-  const allTickers = useMemo(() => [...new Set(events.map(e => e.ticker))].sort(), [events]);
+  const tickerGroups = useMemo(() => groupTickers(events), [events]);
 
   // Date options: Map<year(number), Set<month(number 1-based)>> for the picker.
   const dateOptions = useMemo(() => {
@@ -1835,7 +1507,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
 
   function isFiltered(col) {
     if (col === "date") return filters.dateMonths.size > 0;
-    if (col === "ticker") return filters.ticker.size > 0 && filters.ticker.size < allTickers.length;
+    if (col === "ticker") return filters.ticker.size > 0;
     return false;
   }
 
@@ -1901,11 +1573,15 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
     whiteSpace: "nowrap",
   };
 
-  function thColor(col) { return (sort.col === col || isFiltered(col)) ? T.gold : T.textFaint; }
-  function thSuffix(col) {
-    if (sort.col === col) return sort.dir === "asc" ? " ↑" : " ↓";
-    if (isFiltered(col)) return " •";
-    return "";
+  function renderHeader(col, label, align = "right") {
+    const sorted = sort.col === col;
+    const filtered = isFiltered(col);
+    return <th style={{ ...thBase, padding: 0, textAlign: align }}>
+      <FilterButton className="filter-column" label={label} open={openCol === col} active={sorted || filtered}
+        onClick={event => openCol === col ? closePopover() : openPopover(col, event)}>
+        {label}{sorted ? (sort.dir === "asc" ? " ↑" : " ↓") : filtered ? " •" : ""}
+      </FilterButton>
+    </th>;
   }
 
   const isDateCol = openCol === "date";
@@ -1947,11 +1623,11 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
               <table style={{ width: "100%", minWidth: 480, borderCollapse: "collapse" }}>
                 <thead>
                   <tr>
-                    <th onClick={e => openPopover("date", e)} style={{ ...thBase, textAlign: "left", color: thColor("date") }}>Date{thSuffix("date")}</th>
-                    <th onClick={e => openPopover("ticker", e)} style={{ ...thBase, textAlign: "left", color: thColor("ticker") }}>Ticker{thSuffix("ticker")}</th>
-                    <th onClick={e => openPopover("amountPerShare", e)} style={{ ...thBase, color: thColor("amountPerShare") }}>$/Share{thSuffix("amountPerShare")}</th>
-                    <th onClick={e => openPopover("qtyHeld", e)} style={{ ...thBase, color: thColor("qtyHeld") }}>Qty{thSuffix("qtyHeld")}</th>
-                    <th onClick={e => openPopover("totalReceived", e)} style={{ ...thBase, color: thColor("totalReceived") }}>Total{thSuffix("totalReceived")}</th>
+                    {renderHeader("date", "Date", "left")}
+                    {renderHeader("ticker", "Ticker", "left")}
+                    {renderHeader("amountPerShare", "$/Share")}
+                    {renderHeader("qtyHeld", "Qty")}
+                    {renderHeader("totalReceived", "Total")}
                   </tr>
                 </thead>
                 <tbody>
@@ -1993,8 +1669,8 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
           onClose={closePopover}
           sortDir={sortDirFor(openCol)}
           onSort={dir => { setSort({ col: openCol, dir }); closePopover(); }}
-          filterable={isDateCol || isTickerCol}
-          options={isTickerCol ? allTickers : null}
+          label={isTickerCol ? "Ticker" : isDateCol ? "Date" : "Column"}
+          groups={isTickerCol ? tickerGroups : null}
           selected={isTickerCol ? filters.ticker : new Set()}
           onChange={next => setFilters(f => ({ ...f, ticker: next }))}
           dateMonths={isDateCol ? filters.dateMonths : undefined}
@@ -2157,9 +1833,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
     return ys;
   }, [allEvents]);
 
-  const availableTickers = useMemo(() => {
-    return [...new Set(allEvents.map((e) => e.ticker))].sort();
-  }, [allEvents]);
+  const tickerGroups = useMemo(() => groupTickers(allEvents), [allEvents]);
 
   const availableAssetClasses = useMemo(() => {
     return [...new Set(allEvents.map((e) => e.assetClass).filter(Boolean))].sort();
@@ -2383,9 +2057,9 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
 
                 {/* Year, Ticker and Asset Class selectors */}
                 <div style={{ display: "flex", gap: 8, marginBottom: 16, flexWrap: "wrap", alignItems: "flex-start" }}>
-                  <FilterMultiSelect label="Years" options={availableYears} selected={selectedYears} onChange={setSelectedYears} />
-                  <FilterMultiSelect label="Tickers" options={availableTickers} selected={selectedTickers} onChange={setSelectedTickers} />
-                  <FilterMultiSelect label="Classes" options={availableAssetClasses} selected={selectedAssetClasses} onChange={setSelectedAssetClasses} />
+                  <MultiFilter label="Year" options={availableYears} selected={selectedYears} onChange={setSelectedYears} />
+                  <MultiFilter label="Ticker" groups={tickerGroups} selected={selectedTickers} onChange={setSelectedTickers} />
+                  <MultiFilter label="Class" options={availableAssetClasses} selected={selectedAssetClasses} onChange={setSelectedAssetClasses} />
                 </div>
 
                 {/* Group-by selector */}

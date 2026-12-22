@@ -136,7 +136,7 @@ test("only targeted non-Cash Ex-DELL positions and their classes are listed as e
   });
   holdings.push({ id: "untargeted", ticker: "UN", assetClass: "Alternative", type: "auto", price: 20, qty: 30, target: 0 });
   assert.deepEqual(rebalanceExclusionOptions(exDellAllocation(holdings)), {
-    tickers: [["AAA", "AAA"], ["BBB", "BBB"]],
+    tickerGroups: [["Bonds", ["BBB"]], ["Stocks", ["AAA"]]],
     classes: [["bonds", "Bonds"], ["stocks", "Stocks"]],
   });
 });
