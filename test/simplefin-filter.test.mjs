@@ -156,3 +156,46 @@ test("a partial book or a concurrent transaction change leaves the original queu
     assert.equal(stored,queue);
   } finally { ledger = null; }
 });
+
+test("pre-account income is not proposed again and a new sync retires resolved sale warnings only",async()=>{
+  process.env.SIMPLEFIN_ACCESS_URL = "https://test:synthetic@example.com/simplefin";
+  const date="2026-03-16", posted=Date.parse(date+"T12:00:00Z")/1000, accountId="broker";
+  const entries=Array.from({length:36},(_,i)=>({
+    id:"old-"+i, simplefinId:"payment-"+i, date, kind:"dividend", ticker:"AAA", amount:1+i,
+  }));
+  const ledgerBefore=JSON.stringify({transactions:[
+    {id:"combined",date,ticker:"BBB",side:"sell",qty:10,price:20,fees:0.04},
+    {id:"unconfirmed",date,ticker:"CCC",side:"sell",qty:4,price:25},
+    {id:"recorded",date,ticker:"DDD",side:"sell",qty:2,price:20,simplefinId:"done"},
+  ],bondIncome:entries});
+  const sells=[["part-a","BBB","59.99"],["part-b","BBB","139.97"],["review","CCC","99.91"],["done","DDD","40"]]
+    .map(([id,symbol,amount])=>({id,posted,amount,description:"YOU SOLD EXAMPLE ("+symbol+") (Cash)"}));
+  const unmapped=sells.map(row=>({simplefinId:row.id,accountId:row.id==="part-b" ? undefined : accountId,date,description:row.description,amount:Number(row.amount)}));
+  const previous=JSON.stringify({revision:"original",bondIncome:entries.map(e=>({...e,accountId})),
+    unmapped:[...unmapped,{simplefinId:"outside",accountId,description:"Prior review"},
+      {...unmapped[0],accountId:"another-account"}]});
+  stored=previous;
+  ledger=ledgerBefore;
+  globalThis.fetch=async()=>({ok:true,json:async()=>({errors:[],accounts:[
+    {id:accountId,org:{name:"Fidelity Investments"},holdings:[],"available-balance":"10",
+      transactions:[...sells,...entries.map(e=>({id:e.simplefinId,posted,amount:String(e.amount),description:"DIVIDEND RECEIVED EXAMPLE (AAA) (Cash)"}))]},
+  ]})});
+  try {
+    const before=await request("GET");
+    assert.equal(before.bondIncome.length,0);
+    assert.ok(!before.unmapped.some(u=>u.simplefinId==="done"));
+    assert.equal(stored,previous);
+    for(let n=0;n<2;n++){
+      const response=await request("POST",{resource:"sync",force:"1"});
+      assert.equal(response.addedBond,0);
+      assert.equal(response.addedUnmapped,0);
+      const queue=JSON.parse(stored);
+      assert.deepEqual(queue.bondIncome,[]);
+      assert.deepEqual(queue.transactions,[]);
+      assert.deepEqual(queue.unmapped.map(row=>row.simplefinId).sort(),["outside","part-a","review"]);
+      assert.equal(queue.unmapped.find(row=>row.simplefinId==="part-a").accountId,"another-account");
+      assert.equal(queue.unmapped.find(row=>row.simplefinId==="review").reviewTradeId,"unconfirmed");
+      assert.equal(ledger,ledgerBefore);
+    }
+  } finally {ledger=null; stored=null;}
+});

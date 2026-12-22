@@ -6,7 +6,7 @@ import {performanceCache} from "../src/lib/performanceCache.js";
 import {portfolioDigest} from "../lib/portfolio-cache.js";
 import {mergeStagedTrades} from "../lib/simplefin-map.js";
 import {consolidateBalances} from "../lib/pending-record.js";
-import {possibleMatch,providerKey,unrecorded} from "../lib/import-identity.js";
+import {possibleMatch,providerKey,unrecorded,reconcileIncome} from "../lib/import-identity.js";
 import {transactionSummary} from "../src/lib/transactionSummary.js";
 import {annualIncome,monthlyClose} from "../src/lib/planning.js";
 import {maturitySchedule,taxReview} from "../src/lib/planningReview.js";
@@ -115,4 +115,23 @@ test("maturities exclude redemptions, missing dates stay visible and tax flags k
   const review=taxReview([{...trade,accountId:"a"},sell],third);
   assert.equal(review.accounts.length,2);
   assert.equal(review.issues[0].ticker,"AAA");
+});
+
+test("income uses legacy IDs once, and keeps distinct scoped payments and ambiguous rows",()=>{
+  const old={date:first,ticker:"AAA",amount:10,kind:"dividend",simplefinId:"p",id:"original"};
+  const scoped={...old,id:"new",accountId:"A"};
+  const different={...scoped,id:"second",simplefinId:"q"};
+  const otherAccount={...scoped,id:"other",accountId:"B"};
+  assert.deepEqual(reconcileIncome([scoped],[old],[scoped,different]),{rows:[different],added:1});
+  assert.deepEqual(reconcileIncome([old],[],[scoped]),{rows:[scoped],added:0});
+  assert.deepEqual(reconcileIncome([otherAccount],[scoped]),{rows:[otherAccount],added:0});
+  assert.deepEqual(reconcileIncome([],[old],[scoped,otherAccount]).rows,[scoped,otherAccount]);
+  assert.equal(possibleMatch(scoped,[old]),old);
+  assert.equal(possibleMatch(otherAccount,[scoped]),undefined);
+  const manual={date:first,ticker:"aaa",amount:10,kind:"dividend"};
+  assert.deepEqual(reconcileIncome([scoped],[manual]).rows,[]);
+  assert.deepEqual(reconcileIncome([scoped,different],[manual]).rows,[scoped,different]);
+  for(const change of [{amount:11},{currency:"BRL"},{kind:"tax"},{date:second},{accountId:"B"}]){
+    assert.deepEqual(reconcileIncome([scoped],[{...manual,...change}]).rows,[scoped]);
+  }
 });

@@ -1,6 +1,6 @@
 # aa-findocs
 
-Carteira pessoal em React e JavaScript com APIs na Vercel e dados por conta no Redis. A interface é em inglês. A versão 1.34.1 inclui sete telas. No celular, **More** abre Planning, Performance, Dividends e Events.
+Carteira pessoal em React e JavaScript com APIs na Vercel e dados por conta no Redis. A interface é em inglês. A versão 1.35.0 inclui sete telas. No celular, a barra inferior abre Holdings, Transactions, Contributions, Dividends e Performance. O menu **More** ao lado do título abre Events e Planning.
 
 ## Por onde começar
 
@@ -39,6 +39,6 @@ Somente o ID público do cliente Google usa o prefixo `VITE_`. Configure os dema
 ## Atualizar e recuperar
 
 1. Antes de atualizar, preserve uma cópia isolada do Redis. Confira o ID do Google nos dois ambientes e valide uma conta de teste com posições e histórico anteriores. O novo login exige uma sessão do servidor.
-2. Em **Holdings → Encrypted portfolio backup**, use uma frase secreta de ao menos 12 caracteres. Guarde-a separadamente. **Export holdings** e o CSV de transações são arquivos parciais sem criptografia.
-3. Para restaurar, entre na mesma conta, selecione o arquivo, informe a frase e confira a prévia. Baixe e verifique a cópia de recuperação antes de confirmar a substituição. Para desfazer, restaure essa cópia pelo mesmo fluxo.
+2. Em **Holdings → Portfolio backup → Download**, guarde o JSON completo em local privado. Os novos arquivos e as cópias de recuperação não têm criptografia. Quem tiver o arquivo poderá ler os dados financeiros.
+3. Use **Restore** na conta de origem e confira a prévia. Um arquivo antigo criptografado pede a frase original. Um arquivo antigo de posições substitui apenas as posições e não comprova de qual conta veio. Baixe e verifique a cópia de recuperação antes de confirmar a substituição. Para desfazer, restaure essa cópia pelo mesmo fluxo.
 4. Se for necessário reverter a versão publicada, restaure o build e as APIs juntos e valide o estado do Redis antes de permitir gravações. Preserve as alterações feitas desde a cópia. A exportação da carteira exclui credenciais, conexões e dados administrativos.

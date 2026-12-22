@@ -1,5 +1,6 @@
 import {test,expect} from "@playwright/test";
 import {openApp,mockApp,holding,trade,button} from "./fixture.js";
+import {sealBackup} from "../src/lib/backupFile.js";
 import {readFile} from "node:fs/promises";
 import pkg from "../package.json" with {type:"json"};
 
@@ -27,7 +28,7 @@ test("password session stays out of storage and logout hides both tabs",async({p
 test("a missing price including DELL pauses the monthly snapshot",async({page})=>{
   const state=await openApp(page,{holdings:[holding,{...holding,ticker:"DELL",id:"dell",price:null}],
     transactions:[trade,{...trade,id:"second",ticker:"DELL"}]});
-  await expect(page.getByText(/Check price or FX · DELL/)).toBeVisible();
+  await expect(page.getByText(/Check prices or FX for DELL/)).toBeVisible();
   await page.waitForTimeout(5400);
   expect(state.writes.some(w=>w.resource==="networth-history")).toBe(false);
   expect(state.errors).toEqual([]);
@@ -58,40 +59,55 @@ test("changing a quantity from the ledger keeps the draft on a conflict",async({
   expect(data.errors).toEqual([]);
 });
 
-test("encrypted restore requires a preview and recovery download",async({page})=>{
+test("one restore control previews full JSON, older holdings and encrypted files",async({page})=>{
   const data=await openApp(page,{holdings:[holding],transactions:[trade]});
-  await page.getByText("Encrypted portfolio backup",{exact:true}).click();
-  for (const label of ["Backup passphrase","Confirm for export"]) await page.getByLabel(label).fill("sample secret phrase");
+  await button(page,"Portfolio backup").click();
+  await expect(page.locator(".backup input[type=password]")).toHaveCount(0);
+  await expect(page.getByText(/Unencrypted JSON/)).toBeVisible();
   const download=page.waitForEvent("download");
-  await button(page,"Download encrypted backup").click();
-  const path=await (await download).path();
-  const file=await readFile(path);
-  expect(file.toString()).not.toContain("demo-holding");
-  await page.getByLabel("Encrypted file").setInputFiles({name:"test.json",mimeType:"application/json",buffer:file});
-  await page.getByLabel("Backup passphrase").fill("sample secret phrase");
-  await button(page,"Preview restore").click();
+  await button(page,"Download").click();
+  const file=await readFile(await (await download).path());
+  const backup=JSON.parse(file);
+  expect(backup.records.holdings.holdings[0].id).toBe(holding.id);
+  const choose=async buffer=>{
+    const selected=page.waitForEvent("filechooser");
+    await button(page,"Restore").click();
+    await (await selected).setFiles({name:"test.json",mimeType:"application/json",buffer});
+  };
+  await choose(file);
   await expect(page.getByText("Net buys · USD excl. fees")).toBeVisible();
   await expect(page.getByText("255.00 → 255.00",{exact:true})).toBeVisible();
-  await expect(button(page,"Replace account records")).toBeDisabled();
+  await expect(button(page,"Replace account records")).toHaveCount(0);
   const recovery=page.waitForEvent("download");
-  await button(page,"Download recovery copy").click();
+  await button(page,"Save recovery copy").click();
   expect((await recovery).suggestedFilename()).toContain("before-restore");
   await expect(button(page,"Replace account records")).toBeEnabled();
+  await choose(Buffer.from(JSON.stringify({...backup,accountId:"other"})));
+  await expect(page.getByText(/different account/)).toBeVisible();
+  await expect(button(page,"Replace account records")).toHaveCount(0);
+  await choose(Buffer.from(JSON.stringify({holdings:[holding]})));
+  await expect(page.getByText(/Only positions will be replaced/)).toBeVisible();
+  await choose(Buffer.from(JSON.stringify({schemaVersion:2,holdings:[holding]})));
+  await expect(page.getByText(/Unrecognized portfolio file/)).toBeVisible();
+  const old=await sealBackup(backup,"old demo password");
+  await choose(Buffer.from(old));
+  await page.getByLabel(/original passphrase/).fill("old demo password");
+  await button(page,"Preview file").click();
+  await expect(page.getByText("Net buys · USD excl. fees")).toBeVisible();
   expect(data.writes.filter(x=>x.resource==="backup")).toHaveLength(0);
   expect(data.errors).toEqual([]);
 });
 
-test("dynamic simulation displays budget and BRL without changing orders",async({page})=>{
+test("dynamic orders stay available without simulation or shortcuts",async({page})=>{
   const month=await page.evaluate(()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0");});
   const data=await openApp(page,{prefs:{strategy:"dynamic"},history:{[month]:{planTotal:1000,planComplete:true}},
     holdings:[{...holding,originalCurrency:"BRL",originalPrice:75}],transactions:[trade]});
-  await button(page,"Rebalance").click();
-  const preview=page.getByRole("region",{name:"Purchase simulation"});
-  await expect(preview).toBeVisible();
-  await expect(preview).toContainText("Planned buys");
-  await expect(preview).toContainText("Above period budget");
-  await expect(preview).not.toContainText("-$");
-  await expect(preview).toContainText("R$");
+  await expect(button(page,"This period")).toHaveCount(0);
+  await expect(button(page,"Rebalance")).toHaveCount(0);
+  await button(page,"Rebalance Suggestion").click();
+  await expect(page.locator("#rebalance").getByLabel("Details for AAA")).toBeVisible();
+  await expect(page.getByRole("region",{name:"Purchase simulation"})).toHaveCount(0);
+  await expect(page.locator("#rebalance")).not.toContainText("Planned buys");
   expect(data.writes.filter(x=>x.path==="/api/transactions")).toHaveLength(0);
   expect(data.errors).toEqual([]);
 });
@@ -169,5 +185,25 @@ test("allocation CSV keeps a dirty draft on Escape until discard is confirmed",a
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
+  expect(state.errors).toEqual([]);
+});
+
+test("income preview excludes old approvals, protects ambiguous payments and explains sale review",async({page})=>{
+  const income={id:"earlier",ticker:"AAA",date:trade.date,kind:"dividend",amount:12,simplefinId:"paid"};
+  const current={...income,id:"repeated",accountId:"demo"};
+  const sale={...trade,side:"sell",id:"sale",fee:0.05};
+  const state=await openApp(page,{admin:true,holdings:[holding],transactions:[trade,sale],bondIncome:[income],
+    queue:{revision:"queue",dismissedUnmapped:[],bondHoldings:[],bondBindings:{},
+      bondIncome:[current,{...current,id:"uncertain",simplefinId:"similar"},{...current,id:"next",simplefinId:"next",amount:13}],
+      unmapped:[{simplefinId:"review",date:sale.date,description:"YOU SOLD EXAMPLE (AAA) (Cash)",amount:245,reason:"Check the fee",reviewTradeId:"sale"}]}});
+  await button(page,"Transactions").click();
+  await button(page,"Sync & Import").click();
+  const dialog=page.getByRole("dialog",{name:"Sync & Import"});
+  await expect(dialog.getByText("2 pending",{exact:true})).toBeVisible();
+  await expect(dialog.getByText(/Check similar AAA dividend in history/)).toBeVisible();
+  await expect(dialog.getByText(/Saved AAA sell/)).toContainText("Fee $0.05");
+  await button(page,"Approve 1 of 2").click();
+  await expect.poll(()=>state.writes.find(w=>w.path==="/api/transactions")?.body.bondIncome.map(e=>e.id))
+    .toEqual(["earlier","next"]);
   expect(state.errors).toEqual([]);
 });
