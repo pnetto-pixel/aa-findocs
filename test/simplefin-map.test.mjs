@@ -1476,7 +1476,7 @@ await test('feed qty beats an available holdings delta, with no duplicate staged
   assert.equal(out.unmapped.filter((u) => (u.description || '').includes('VTI')).length, 0);
 });
 
-await test('a reported per-share price >1% away from total/qty keeps the derived price and records the reported one', () => {
+await test('a price discrepancy keeps the exact total and retains the reported price only in diagnostics', () => {
   const payload = {
     accounts: [
       fidelityAccount({
@@ -1496,7 +1496,8 @@ await test('a reported per-share price >1% away from total/qty keeps the derived
   const stag = out.transactions.find((t) => t.ticker === 'STAG');
   assert.equal(stag.qty, 10);
   assert.equal(stag.price, 103); // derived from the exact total, not the reported 100
-  assert.match(stag.notes, /per-share price of 100/);
+  assert.equal(stag.rawFields['extra.price'], 100);
+  assert.equal(stag.notes, undefined);
 });
 
 console.log('\n— trade reconciliation: holdings-delta fallback (sep/2026) —');
@@ -1586,7 +1587,7 @@ await test('full liquidation: ticker absent from the snapshot + YOU SOLD -> sell
   assert.equal(dell[0].qty, 95);
   assert.equal(dell[0].price, 12119.75 / 95);
   assert.equal(dell[0].date, '2025-07-14');
-  assert.match(dell[0].notes, /Full liquidation/);
+  assert.equal(dell[0].notes, undefined);
   assert.equal(out.unmapped.length, 0);
 });
 
@@ -2227,7 +2228,7 @@ await test('Case B full liquidation is unaffected by the side check: an uncovere
   assert.equal(dell.length, 1);
   assert.equal(dell[0].side, 'sell');
   assert.equal(dell[0].qty, 95);
-  assert.match(dell[0].notes, /Full liquidation/);
+  assert.equal(dell[0].reconciledFromDelta, true);
   assert.equal(out.unmapped.length, 0);
 });
 

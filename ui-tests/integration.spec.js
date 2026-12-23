@@ -207,3 +207,24 @@ test("income preview excludes old approvals, protects ambiguous payments and exp
     .toEqual(["earlier","next"]);
   expect(state.errors).toEqual([]);
 });
+
+test("SimpleFin buy and sell review hides legacy notes and keeps personal notes",async({page})=>{
+  const saved={...trade,notes:"Personal note"};
+  const buy={...trade,id:"feed-buy",ticker:"BBB",source:"simplefin",simplefinId:"buy",
+    notes:"Old SimpleFin buy note",rawFields:{"extra.shares":17}};
+  const sale={...buy,id:"feed-sell",side:"sell",simplefinId:"sell",notes:"Old SimpleFin sell note"};
+  const state=await openApp(page,{admin:true,holdings:[holding],transactions:[saved],
+    queue:{revision:"queue",dismissedUnmapped:[],bondHoldings:[],bondBindings:{},transactions:[buy,sale]}});
+  await button(page,"Transactions").click();
+  await button(page,"Sync & Import").click();
+  const table=page.getByRole("table",{name:"Staged Fidelity trades"});
+  await expect(table).toBeVisible();
+  await expect(table.getByRole("columnheader",{name:"Notes"})).toHaveCount(0);
+  await table.getByRole("cell",{name:"BBB",exact:true}).first().click();
+  await expect(table.getByText("extra.shares")).toBeVisible();
+  await expect(table).not.toContainText("Old SimpleFin");
+  await button(page,"Approve 2 of 2").click();
+  await expect.poll(()=>state.writes.find(w=>w.path==="/api/transactions")?.body.transactions.map(({id,notes})=>[id,notes]))
+    .toEqual([[trade.id,"Personal note"],["feed-buy",""],["feed-sell",""]]);
+  expect(state.errors).toEqual([]);
+});

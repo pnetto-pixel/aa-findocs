@@ -4,7 +4,7 @@ As entregas estão no [histórico de versões](CHANGELOG.md). O [contexto técni
 
 ## Validações da série 1.35
 
-- Conferir na próxima sincronização autorizada as pendências com divergência de data, quantidade ou taxas antes de aprovar. Os testes de conciliação usam dados fictícios.
+- Conferir na próxima sincronização autorizada as pendências com divergência de data, quantidade ou taxas antes de aprovar. A revisão mostra os campos extras que o SimpleFin fornecer ao tocar em uma operação. Os testes de conciliação usam dados fictícios.
 - Avaliar uma série de retorno total do SPY com dividendos reinvestidos para uma comparação futura. A série atual acompanha o preço.
 - Confirmar a configuração do Google no build e no servidor, o titular do feed e o suporte do Redis a scripts com múltiplas chaves. Testar sessão, expiração, revogação e contas separadas em ambiente isolado.
 - Comparar contagens, IDs, vínculos e valores por moeda em uma cópia de teste com formato legado. Conferir o download e a restauração de um JSON sem senha, a compatibilidade com arquivos protegidos antigos e a reversão com a cópia anterior.

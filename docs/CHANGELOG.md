@@ -2,6 +2,10 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.35.3 · 23 de dezembro de 2026
+
+- Remove a coluna Notes da revisão do SimpleFin e deixa de gerar notas automáticas para compras e vendas do feed.
+
 ## v1.35.2 · 22 de dezembro de 2026
 
 - Ajusta os rótulos da barra inferior para caber em telas estreitas mesmo com fontes de substituição.
