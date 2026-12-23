@@ -1,5 +1,9 @@
 # CONTEXT.md — aa-findocs
 
+## v1.35.3 · Revisão de operações do SimpleFin
+
+As compras e vendas do SimpleFin chegam sem notas automáticas. A revisão da fila omite a coluna Notes e, quando o feed envia campos adicionais, eles aparecem ao tocar na linha. A aprovação já salva as operações do SimpleFin sem notas. O histórico aprovado continua com suas anotações.
+
 ## v1.35.2 · Rótulos da barra inferior
 
 Os rótulos curtos aparecem conforme o espaço disponível. O nome completo de cada destino continua disponível para leitores de tela. A suíte verifica o encaixe também com a fonte padrão do sistema.

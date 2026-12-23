@@ -2587,10 +2587,7 @@ function ImportModal({
   const [editingIdx, setEditingIdx] = useState(null);
   const [editDraft, setEditDraft] = useState(null);
   const fileInputRef = useRef(null);
-  // Tap-to-expand detail row (iPhone -- no hover) for the Fidelity Import
-  // staged-trades table and the Unmapped table: shows the row's full `notes`
-  // (otherwise truncated with an ellipsis) and its `rawFields` diagnostic, if
-  // any. Keyed the same way each table already keys its rows.
+  // Tap-to-expand diagnostics for staged and unmapped Fidelity rows.
   const [expandedFidId, setExpandedFidId] = useState(null);
   const [expandedUnmappedId, setExpandedUnmappedId] = useState(null);
 
@@ -3419,7 +3416,7 @@ function ImportModal({
 
                             <div style={{ marginBottom: 12 }}>
                             <ScrollHintTable>
-                              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 640 }}>
+                              <table aria-label="Staged Fidelity trades" style={{ width: "100%", borderCollapse: "collapse", minWidth: 300 }}>
                                 <thead>
                                   <tr>
                                     <th style={{ width: 28 }}>
@@ -3435,7 +3432,7 @@ function ImportModal({
                                         }}
                                       />
                                     </th>
-                                    {["Date", "B/S", "Ticker", "Qty", "Price", "Notes"].map((h) => (
+                                    {["Date", "B/S", "Ticker", "Qty", "Price"].map((h) => (
                                       <th
                                         key={h}
                                         style={{
@@ -3468,12 +3465,14 @@ function ImportModal({
                                       : t.syncedBond
                                       ? { label: "BOND BUY", color: T.textDim }
                                       : null;
-                                    const expanded = expandedFidId === key;
+                                    const fields = Object.entries(t.rawFields || {});
+                                    const expandable = fields.length > 0;
+                                    const expanded = expandable && expandedFidId === key;
                                     return (
                                       <React.Fragment key={key}>
                                       <tr
-                                        onClick={() => setExpandedFidId(expanded ? null : key)}
-                                        style={{ borderTop: `1px solid ${T.border}`, cursor: "pointer" }}
+                                        onClick={expandable ? () => setExpandedFidId(expanded ? null : key) : undefined}
+                                        style={{ borderTop: `1px solid ${T.border}`, cursor: expandable ? "pointer" : undefined }}
                                       >
                                         <td style={{ padding: "4px 0" }} onClick={(e) => e.stopPropagation()}>
                                           <input
@@ -3489,17 +3488,8 @@ function ImportModal({
                                           {t.side === "sell" ? "S" : "B"}
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, padding: "4px 8px" }}>
-                                          {t.ticker}
-                                          <ReviewMatch match={possibleMatch(t, existingTransactions)} hidden={valuesHidden} />
-                                        </td>
-                                        <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, textAlign: "right", padding: "4px 8px" }}>
-                                          {valuesHidden ? "••••" : fmtNum(t.qty, 6)}
-                                        </td>
-                                        <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, textAlign: "right", padding: "4px 8px" }}>
-                                          {valuesHidden ? "•••" : fmtMoney(t.price, cur)}
-                                        </td>
-                                        <td style={{ padding: "4px 8px", maxWidth: 220 }}>
-                                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                                          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                                            {t.ticker}
                                             {tag && (
                                               <span
                                                 style={{
@@ -3517,39 +3507,25 @@ function ImportModal({
                                                 {tag.label}
                                               </span>
                                             )}
-                                            <span
-                                              style={{
-                                                fontFamily: FONT_MONO,
-                                                fontSize: 10,
-                                                color: T.textDim,
-                                                overflow: "hidden",
-                                                textOverflow: "ellipsis",
-                                                whiteSpace: "nowrap",
-                                                display: "inline-block",
-                                                maxWidth: 160,
-                                              }}
-                                            >
-                                              {t.notes || "--"}
-                                            </span>
                                           </div>
+                                          <ReviewMatch match={possibleMatch(t, existingTransactions)} hidden={valuesHidden} />
+                                        </td>
+                                        <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, textAlign: "right", padding: "4px 8px" }}>
+                                          {valuesHidden ? "••••" : fmtNum(t.qty, 6)}
+                                        </td>
+                                        <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, textAlign: "right", padding: "4px 8px" }}>
+                                          {valuesHidden ? "•••" : fmtMoney(t.price, cur)}
                                         </td>
                                       </tr>
                                       {expanded && (
                                         <tr style={{ borderTop: `1px solid ${T.border}` }}>
-                                          <td colSpan={7} style={{ padding: "8px", background: T.cardElev }}>
-                                            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textDim, lineHeight: 1.5, marginBottom: t.rawFields ? 8 : 0 }}>
-                                              {t.notes || "--"}
-                                            </div>
+                                          <td colSpan={6} style={{ padding: "8px", background: T.cardElev }}>
                                             <div style={{ fontFamily: FONT_MONO, fontSize: 9, color: T.textFaint }}>
-                                              {t.rawFields ? (
-                                                Object.entries(t.rawFields).map(([k, v]) => (
-                                                  <div key={k}>
-                                                    <span style={{ color: T.textDim }}>{k}</span>: {String(v)}
-                                                  </div>
-                                                ))
-                                              ) : (
-                                                "SimpleFin sent no extra fields"
-                                              )}
+                                              {fields.map(([k, v]) => (
+                                                <div key={k}>
+                                                  <span style={{ color: T.textDim }}>{k}</span>: {String(v)}
+                                                </div>
+                                              ))}
                                             </div>
                                           </td>
                                         </tr>

@@ -1,6 +1,6 @@
 # aa-findocs
 
-Carteira pessoal em React e JavaScript com APIs na Vercel e dados por conta no Redis. A interface é em inglês. A versão 1.35.2 inclui sete telas. No celular, a barra inferior abre Holdings, Dividends, Performance, Transactions e Contributions. Os três pontos no fim da barra abrem Events e Planning.
+Carteira pessoal em React e JavaScript com APIs na Vercel e dados por conta no Redis. A interface é em inglês. No celular, a barra inferior abre Holdings, Dividends, Performance, Transactions e Contributions. Os três pontos no fim da barra abrem Events e Planning.
 
 ## Por onde começar
 
