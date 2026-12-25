@@ -46,6 +46,23 @@ test("all seven desktop views render, share reads and keep the version visible",
   }
   expect(data.calls.filter(p=>p==="/api/transactions").length).toBe(1);
 });
+
+test("Dividends shows imported credits without trades and identifies partial history", async ({page}) => {
+  const credit = {ticker:"TFLO",date:"2025-12-24",kind:"dividend",amount:34.42};
+  const result = await openApp(page, {
+    bondIncome:[credit],
+    dividends:{
+      events:[{...credit,incomeType:"dividend",totalReceived:34.42,assetClass:"Bonds",source:"fidelity"}],
+      meta:{historyUnavailableTickers:1},
+    },
+  });
+  await button(page,"Dividends").click();
+  await expect(page.getByText("Dividend history may be incomplete.")).toBeVisible();
+  await expect(page.getByText("$34",{exact:true}).first()).toBeVisible();
+  await expect(page.getByText(/\d{4} complete/i)).toHaveCount(0);
+  expect(result.errors).toEqual([]);
+});
+
 test("changing a quantity from the ledger keeps the draft on a conflict",async({page})=>{
   const data=await openApp(page,{holdings:[{...holding,qty:2}],transactions:[trade],conflict:true});
   await expect(page.getByText("Holdings changed on another device.")).toBeVisible();

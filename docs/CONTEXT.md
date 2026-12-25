@@ -1,5 +1,21 @@
 # CONTEXT.md — aa-findocs
 
+## v1.35.4 · Continuidade do histórico de dividendos
+
+O cálculo de `POST /api/dividends` guarda no Redis as datas de pagamento e os
+valores públicos por cota dos dividendos passados que conseguiu resolver. O
+histórico por ticker complementa as consultas a Yahoo, Polygon e Finnhub quando
+alguma fonte omite um pagamento ou o cache semanal de datas expira. A API usa
+as operações atuais para recalcular a quantidade elegível na data ex e dá
+prioridade aos créditos importados da corretora. Uma data ainda desconhecida
+deixa o histórico sinalizado como parcial até a consulta ou a importação.
+
+O teste de regressão usa os valores de TFLO de 4 e 24 de dezembro de 2025.
+Pagamentos que ainda não constam do livro e nunca foram resolvidos pelos
+provedores podem ser recuperados por **Transactions → Sync & Import → Fidelity**,
+com o CSV **Accounts History** e a opção **Append**. O SimpleFin consulta os
+últimos 44 dias. O histórico da conta em produção requer conferência com o extrato.
+
 ## v1.35.3 · Revisão de operações do SimpleFin
 
 As compras e vendas do SimpleFin chegam sem notas automáticas. A revisão da fila omite a coluna Notes e, quando o feed envia campos adicionais, eles aparecem ao tocar na linha. A aprovação já salva as operações do SimpleFin sem notas. O histórico aprovado continua com suas anotações.

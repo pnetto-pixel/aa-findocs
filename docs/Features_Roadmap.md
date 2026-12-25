@@ -4,6 +4,7 @@ As entregas estão no [histórico de versões](CHANGELOG.md). O [contexto técni
 
 ## Validações da série 1.35
 
+- Conferir a cobertura do histórico de dividendos em produção com o extrato de dezembro de 2025 e verificar os totais de dezembro e de todo o período após importar eventuais créditos ausentes.
 - Conferir na próxima sincronização autorizada as pendências com divergência de data, quantidade ou taxas antes de aprovar. A revisão mostra os campos extras que o SimpleFin fornecer ao tocar em uma operação. Os testes de conciliação usam dados fictícios.
 - Avaliar uma série de retorno total do SPY com dividendos reinvestidos para uma comparação futura. A série atual acompanha o preço.
 - Confirmar a configuração do Google no build e no servidor, o titular do feed e o suporte do Redis a scripts com múltiplas chaves. Testar sessão, expiração, revogação e contas separadas em ambiente isolado.

@@ -75,7 +75,7 @@ import { portfolioDigest } from '../lib/portfolio-cache.js';
 // v4: future-pay-date dividends now excluded (was: included as received income).
 // v3: pay dates now sourced from Polygon (was Nasdaq in v2, ex-date in v1).
 // v13: reconcile equal broker/API payments across month-boundary posting dates.
-const CACHE_VERSION = 'v16';
+const CACHE_VERSION = 'v17';
 const TIMEOUT_MS = 12000;
 // Max day gap when matching a Yahoo ex-date to a Polygon row's ex-date (sources can differ ±1d).
 const EX_DATE_MATCH_TOLERANCE_DAYS = 5;
@@ -124,6 +124,26 @@ function payDateCacheKey(ticker) {
 // deliberately not sharing a key so a Polygon miss/hit doesn't shadow a Finnhub result.
 function finnhubPayDateCacheKey(ticker) {
   return `dividends:paydates:finnhub:${FINNHUB_PAYDATE_CACHE_VERSION}:${ticker.toUpperCase()}`;
+}
+
+// Store only public per-share amounts and known payment dates. Expiration of
+// the refresh caches must not discard previously resolved historical payments.
+function dividendHistoryKey(ticker) {
+  return `dividends:history:v1:${ticker.toUpperCase()}`;
+}
+
+async function loadDividendHistory(redis, ticker) {
+  const rows = await redis.hgetall(dividendHistoryKey(ticker)).catch(() => ({}));
+  const history = new Map();
+  for (const [exDate, value] of Object.entries(rows)) {
+    try {
+      const payments = JSON.parse(value).filter(({ payDate, amount }) => payDate && Number.isFinite(amount) && amount > 0);
+      if (payments.length) history.set(exDate, payments);
+    } catch {
+      // An unreadable row should not hide other payments for this ticker.
+    }
+  }
+  return history;
 }
 
 
@@ -442,14 +462,18 @@ export default async function handler(req, res) {
   // Polygon (keyed, per-ticker cached) → pay dates for Yahoo-sourced events.
   // When tickers is empty (all covered by Fidelity), skip external API calls entirely.
   const finnhubKey = process.env.FINNHUB_API_KEY;
+  const serverDay = new Date().toISOString().slice(0, 10);
   const [divsByTicker, payInfo] = await Promise.all([
     tickers.length
       ? mapConcurrent(tickers, async (ticker) => {
-          let divs = await fetchYahooDividends(ticker);
+          let [divs, history] = await Promise.all([
+            fetchYahooDividends(ticker),
+            loadDividendHistory(redis, ticker),
+          ]);
           if (finnhubKey && (divs === null || divs.length === 0)) {
             divs = await fetchFinnhubDividends(ticker, finnhubKey);
           }
-          return { ticker, divs };
+          return { ticker, divs, history };
         }, 6)
       : Promise.resolve([]),
     loadPayDateRows(redis, tickers),
@@ -462,6 +486,9 @@ export default async function handler(req, res) {
   let payDatesResolvedViaFinnhub = 0;
   let futureSkipped = 0;
   let payDateUncertainSkipped = 0;
+  let historyUnavailableTickers = 0;
+  let retainedHistoricalPayments = 0;
+  const historyWrites = [];
   // Lazy, per-ticker Finnhub pay-date rows — only fetched (and cached) for tickers whose
   // first event doesn't resolve a pay date via Polygon/Finnhub's own payDate field.
   const finnhubPayRowsByTicker = new Map(); // ticker -> rows[]|null, populated on demand
@@ -528,14 +555,16 @@ export default async function handler(req, res) {
   // Cash that hasn't landed yet isn't received income. Yahoo lists recently-declared
   // dividends whose ex-date has already passed (so qtyAtDate > 0 and we'd build an event)
   // but whose pay date is still in the future — those must not show in history/KPIs.
-  for (const { ticker, divs } of divsByTicker) {
-    if (!Array.isArray(divs)) {
+  for (const { ticker, divs, history } of divsByTicker) {
+    if (divs === null || (!divs.length && history.size > 0)) {
       if (heldBeforeCutoff.has(ticker)) flagPreviousMonth(ticker);
-      continue;
+      historyUnavailableTickers++;
     }
     const assetClass = relevant.find((tx) => tx.ticker === ticker)?.assetClass || 'Stocks';
     const payRows = rowsByTicker.get(ticker); // rows[] | null (not warmed yet)
-    for (const { date: exDate, amount, payDate: divPayDate } of divs) {
+    const observed = new Map();
+    const resolved = [];
+    for (const { date: exDate, amount, payDate: divPayDate } of divs || []) {
       // Entitlement is fixed at the ex-date — that is the qty that earned this dividend.
       const qty = qtyAtDate(transactions, ticker, exDate);
       if (qty <= 0) continue;
@@ -559,41 +588,68 @@ export default async function handler(req, res) {
           resolvedViaFinnhub = true;
         }
       }
-      if (payDate) {
-        payDatesMatched++;
-        if (resolvedViaFinnhub) payDatesResolvedViaFinnhub++;
-      } else {
+      const previous = history.get(exDate);
+      if (payDate && payDate < serverDay && Number.isFinite(amount) && amount > 0) {
+        if (!observed.has(exDate)) observed.set(exDate, []);
+        observed.get(exDate).push({ payDate, amount });
+      }
+      if (!payDate && previous) {
+        const matchingAmount = previous.find(row => row.amount === amount);
+        payDate = matchingAmount?.payDate || (previous.length === 1 ? previous[0].payDate : null);
+        if (payDate) retainedHistoricalPayments++;
+      }
+      if (!payDate) {
         payDatesMissing++;
-      }
-      // Bucket by pay date (when cash lands) when known; otherwise fall back to ex-date,
-      // flagging the event so the UI can warn the user the date shown isn't confirmed.
-      const date = payDate || exDate;
-      const payDateUncertain = !payDate;
-      // Skip dividends not yet paid (future pay date, or future ex-date in the fallback).
-      if (date > todayISO) {
-        futureSkipped++;
+        if (exDate <= todayISO) {
+          payDateUncertainSkipped++;
+          if (exDate <= previousMonthEnd) flagPreviousMonth(ticker, exDate);
+        } else {
+          futureSkipped++;
+        }
         continue;
       }
-      // Cash can't be counted as received if we don't actually know when it lands.
-      // Falling back to the ex-date as a stand-in `date` was wrong: the ex-date has
-      // almost always already passed, so this guard never caught these events and they
-      // were counted as received income before the real pay date (confirmed against a
-      // Fidelity statement — REXR/STAG/NKE/TSM, June 2026, ~$233 overcounted). Exclude
-      // them entirely rather than show an uncertain date.
-      if (payDateUncertain) {
-        payDateUncertainSkipped++;
-        // Payment cannot predate the ex-date. Earlier unresolved payouts
-        // may still land in the previous month, so keep them provisional.
-        if (exDate <= previousMonthEnd) flagPreviousMonth(ticker, exDate);
-        continue;
+      if (resolvedViaFinnhub) payDatesResolvedViaFinnhub++;
+      resolved.push({ exDate, payDate, amount, qty });
+    }
+
+    const sourceExDates = new Set((divs || []).map(row => row.date));
+    const paymentsByDate = Map.groupBy(resolved, row => row.payDate);
+    for (const [exDate, payments] of history) {
+      if (sourceExDates.has(exDate)) continue;
+      const qty = qtyAtDate(transactions, ticker, exDate);
+      if (qty <= 0) continue;
+      // Providers can disagree by a day. Prefer the current observation and
+      // keep one copy if the archive has both versions during an outage.
+      for (const { payDate, amount } of payments) {
+        if (!paymentsByDate.has(payDate)) paymentsByDate.set(payDate, []);
+        const sameDay = paymentsByDate.get(payDate);
+        if (sameDay.some(row => row.exDate !== exDate && row.amount === amount &&
+            daysBetween(exDate, row.exDate) <= EX_DATE_MATCH_TOLERANCE_DAYS)) continue;
+        retainedHistoricalPayments++;
+        const payment = { exDate, payDate, amount, qty };
+        resolved.push(payment);
+        sameDay.push(payment);
       }
+    }
+    const updates = {};
+    for (const [exDate, payments] of observed) {
+      const value = JSON.stringify(payments);
+      if (value !== JSON.stringify(history.get(exDate))) updates[exDate] = value;
+    }
+    if (Object.keys(updates).length) {
+      historyWrites.push(redis.hset(dividendHistoryKey(ticker), updates).catch(() => {}));
+    }
+
+    for (const { exDate, payDate, amount, qty } of resolved) {
+      payDatesMatched++;
+      if (payDate > todayISO) { futureSkipped++; continue; }
       // De-dupe against Fidelity: if an exact Fidelity dividend already covers this
       // ticker+month, skip the API-reconstructed one so we don't double-count.
-      if (fidelityCoveredMonths.has(`${ticker}|${date.slice(0, 7)}`)) continue;
+      if (fidelityCoveredMonths.has(`${ticker}|${payDate.slice(0, 7)}`)) continue;
       events.push({
-        date,
+        date: payDate,
         exDate,
-        payDate: payDate || null,
+        payDate,
         ticker,
         assetClass,
         incomeType: 'dividend',
@@ -605,6 +661,7 @@ export default async function handler(req, res) {
       });
     }
   }
+  await Promise.all(historyWrites);
 
   const reconciliation = reconcileDividendPayments(events);
   events = reconciliation.events;
@@ -624,6 +681,8 @@ export default async function handler(req, res) {
       payDatesResolvedViaFinnhub,
       futureSkipped,
       payDateUncertainSkipped,
+      retainedHistoricalPayments,
+      historyUnavailableTickers,
       payDatesWarm: allWarm,
       previousMonthCoverage: previousMonthCoverage(),
       payDatesSource: process.env.POLYGON_API_KEY ? 'polygon' : 'none',
@@ -637,7 +696,8 @@ export default async function handler(req, res) {
   // until-market-close TTL; partial results get a short TTL so the next request still
   // warms a few more cold tickers instead of being stuck stale.
   if (key) {
-    const ttl = allWarm && pendingPreviousMonth.size === 0 ? secondsUntilNextMarketClose() : PARTIAL_CACHE_TTL_SECONDS;
+    const complete = allWarm && payDateUncertainSkipped === 0 && historyUnavailableTickers === 0;
+    const ttl = complete ? secondsUntilNextMarketClose() : PARTIAL_CACHE_TTL_SECONDS;
     await redis.set(key, JSON.stringify(result), 'EX', ttl).catch(() => {});
   }
 
