@@ -1691,6 +1691,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
   const [foreignTax, setForeignTax] = useState([]);
   const [state, setState] = useState("loading"); // loading | done | error
   const [error, setError] = useState(null);
+  const [partialHistory, setPartialHistory] = useState(false);
 
   const [groupBy, setGroupBy] = useState("Month");
   const [selectedYears, setSelectedYears] = useState(new Set());
@@ -1709,6 +1710,13 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
     (async () => {
       setState("loading");
       setError(null);
+      function showHistory(data) {
+        if (cancelled) return;
+        setEvents(Array.isArray(data.events) ? data.events : []);
+        setForeignTax(Array.isArray(data.foreignTax) ? data.foreignTax : []);
+        setPartialHistory(data.meta?.historyUnavailableTickers > 0 || data.meta?.payDateUncertainSkipped > 0);
+        setState("done");
+      }
       try {
         const txRes = await apiFetch("/api/transactions");
         if (txRes.status === 401) { onAuthFail?.(); return; }
@@ -1724,11 +1732,6 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
           setBondIncome(bi);
         }
 
-        if (!txs.length) {
-          if (!cancelled) { setEvents([]); setForeignTax([]); setState("done"); }
-          return;
-        }
-
         // Shared cache (session memory) across the Dividends/Performance/
         // Contributions tabs — see src/lib/dividendsCache.js. `cached` (if any,
         // from this session or a previous page load) renders instantly instead
@@ -1740,23 +1743,17 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
           bondIncome: bi,
           todayISO: localTodayISO(),
         });
-        if (cached && !cancelled) {
-          setEvents(Array.isArray(cached.events) ? cached.events : []);
-          setForeignTax(Array.isArray(cached.foreignTax) ? cached.foreignTax : []);
-          setState("done");
-        }
+        if (cached) showHistory(cached);
         try {
-          const divData = await fresh;
-          if (!cancelled) {
-            setEvents(Array.isArray(divData.events) ? divData.events : []);
-            setForeignTax(Array.isArray(divData.foreignTax) ? divData.foreignTax : []);
-            setState("done");
-          }
+          showHistory(await fresh);
         } catch (err) {
           if (err && err.code === 401) { onAuthFail?.(); return; }
           // Cached value (if any) is already on screen — a background refresh
           // failure shouldn't blow it away with an error state.
-          if (!cancelled && !cached) { setError(err.message); setState("error"); }
+          if (!cancelled) {
+            if (cached) setPartialHistory(true);
+            else { setError(err.message); setState("error"); }
+          }
         }
       } catch (err) {
         if (!cancelled) { setError(err.message); setState("error"); }
@@ -1885,6 +1882,11 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
 
             {state === "done" && (
               <>
+                {partialHistory && (
+                  <p role="status" style={{ color: T.gold, fontFamily: FONT_MONO, fontSize: 12, marginTop: 0 }}>
+                    Dividend history may be incomplete.
+                  </p>
+                )}
                 {/* Current month anchor + M/M and Y/Y comparisons */}
                 {(selectedYears.size === 0 || selectedYears.has(String(new Date().getFullYear()))) && (
                   <div style={{ marginBottom: 20 }}>
@@ -2008,7 +2010,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
                               marginBottom: 5,
                             }}
                           >
-                            {comparison.period} complete
+                            {comparison.period}{partialHistory ? "" : " complete"}
                           </div>
                           <div
                             style={{

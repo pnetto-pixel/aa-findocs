@@ -2,6 +2,10 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.35.4 · 25 de dezembro de 2026
+
+- Preserva dividendos históricos já identificados quando as fontes externas ficam indisponíveis e indica quando o histórico pode estar incompleto.
+
 ## v1.35.3 · 23 de dezembro de 2026
 
 - Remove a coluna Notes da revisão do SimpleFin e deixa de gerar notas automáticas para compras e vendas do feed.

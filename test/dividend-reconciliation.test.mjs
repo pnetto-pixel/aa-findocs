@@ -22,7 +22,16 @@ test('cent tolerance, combined account credits and one-to-one closest matching',
 
 mock.module('../lib/auth.js',{namedExports:{authenticate:async()=>({ok:true,storageKey:'test:holdings'})}});
 const writes=[];
-mock.module('../lib/redis.js',{namedExports:{getRedis:()=>({get:async key=>key==='dividends:paydates:v1:JPM'?JSON.stringify([{exDate:'2026-10-01',payDate:'2026-10-31'}]):null,set:async (...args)=>writes.push(args)})}});
+const payDates = new Map([
+ ['dividends:paydates:v1:JPM', [{exDate:'2026-10-01',payDate:'2026-10-31'}]],
+]);
+const histories = new Map();
+mock.module('../lib/redis.js',{namedExports:{getRedis:()=>({
+ get: async key => payDates.has(key) ? JSON.stringify(payDates.get(key)) : null,
+ set: async (...args) => writes.push(args),
+ hgetall: async key => histories.get(key) || {},
+ hset: async (key, rows) => histories.set(key, {...histories.get(key), ...rows}),
+})}});
 const {default:handler}=await import('../api/dividends.js');
 const originalFetch=globalThis.fetch;
 after(()=>globalThis.fetch=originalFetch);
@@ -30,7 +39,7 @@ test('endpoint JPM 31-Oct / 2-Nov returns one actual credit; futures and unrelat
  globalThis.fetch=async url=>{assert.match(url,/query2.finance.yahoo.com/);return {ok:true,json:async()=>({chart:{result:[{events:{dividends:{one:{date:Date.parse('2026-10-01T12:00:00Z')/1000,amount:1.5}}}}]}})}};
  const request=async(todayISO,bondIncome)=>{let status,body;await handler({method:'POST',body:{transactions:[{id:'buy',ticker:'JPM',side:'buy',date:'2020-01-01',qty:10,assetClass:'Stocks'}],bondIncome,todayISO}},{status(s){status=s;return this},json(b){body=b;return this}});assert.equal(status,200);return body};
  const income=[{kind:'dividend',date:'2026-11-02',ticker:'JPM',amount:15,source:'simplefin'}];
- const result=await request('2026-11-02',income);assert.equal(result.events.length,1);assert.equal(result.events[0].source,'fidelity');assert.equal(result.events[0].date,'2026-11-02');assert.equal(result.events[0].totalReceived,15);assert.equal(result.meta.crossMonthPaymentsReconciled,1);assert.match(writes.at(-1)[0],/:dividends:v16:/);
+ const result=await request('2026-11-02',income);assert.equal(result.events.length,1);assert.equal(result.events[0].source,'fidelity');assert.equal(result.events[0].date,'2026-11-02');assert.equal(result.events[0].totalReceived,15);assert.equal(result.meta.crossMonthPaymentsReconciled,1);assert.match(writes.at(-1)[0],/:dividends:v17:/);
  const prior=await request('2026-10-31',income);assert.equal(prior.events.length,1);assert.equal(prior.events[0].date,'2026-10-31');assert.equal(prior.events[0].source,'api');
  const different=await request('2026-11-02',[{...income[0],amount:30}]);assert.equal(different.events.length,2);
 });
@@ -49,6 +58,49 @@ test('shared client cache ignores old duplicated responses and refreshes all con
   const result=fetchDividendsCached({auth,transactions,bondIncome,todayISO:day});assert.equal(result.cached,null);
   assert.equal((await result.fresh).events.length,1);assert.equal(getDivCacheEntry(hash).events.length,1);assert.equal(store.size,1);
  } finally { if(originalStorage===undefined)delete globalThis.localStorage;else globalThis.localStorage=originalStorage; }
+});
+
+test('TFLO keeps both December payments through a cold pay-date cache and a provider outage', async () => {
+ const key = 'dividends:paydates:v1:TFLO';
+ let payouts = [
+  {exDate:'2025-12-01',payDate:'2025-12-04',amount:0.3392},
+  {exDate:'2025-12-19',payDate:'2025-12-24',amount:0.3442},
+ ];
+ payDates.set(key, payouts);
+ let yahooAvailable = true;
+ globalThis.fetch = async url => {
+  const dividends = Object.fromEntries(payouts.map(({exDate, amount}) => [exDate, {
+   date: Date.parse(exDate + 'T12:00:00Z') / 1000, amount,
+  }]));
+  return url.includes('query2.finance.yahoo.com') && yahooAvailable
+   ? {ok:true,json:async()=>({chart:{result:[{events:{dividends}}]}})} : {ok:false};
+ };
+ const request = async (todayISO, qty = 100, bondIncome = []) => {
+  let result;
+  await handler({method:'POST',body:{todayISO,bondIncome,transactions:[
+   {ticker:'TFLO',side:'buy',date:'2025-10-01',qty,assetClass:'Bonds'},
+  ]}},{status(code){assert.equal(code,200);return this},json(body){result=body;return this}});
+  return result;
+ };
+ const payments = result => result.events.map(event => [event.date,event.totalReceived]);
+ const expected = [['2025-12-04',33.92],['2025-12-24',34.42]];
+ assert.deepEqual(payments(await request('2026-12-23')), expected);
+ payDates.delete(key);
+ assert.deepEqual(payments(await request('2026-12-24')), expected);
+ payouts = [{...payouts[0],exDate:'2025-12-02'}, payouts[1]];
+ payDates.set(key, payouts);
+ assert.deepEqual(payments(await request('2026-12-25')), expected);
+ yahooAvailable = false;
+ const retained = await request('2026-12-26');
+ assert.deepEqual(payments(retained), expected);
+ assert.equal(retained.meta.historyUnavailableTickers, 1);
+ assert.equal(retained.meta.retainedHistoricalPayments, 2);
+ assert.equal(writes.at(-1).at(-1), 300);
+ assert.deepEqual(payments(await request('2026-12-26',50)), [['2025-12-04',16.96],['2025-12-24',17.21]]);
+ const imported = expected.map(([date, amount]) => ({kind:'dividend',date,ticker:'TFLO',amount}));
+ const exact = await request('2026-12-26',50,imported);
+ assert.deepEqual(payments(exact), expected);
+ assert.ok(exact.events.every(event => event.source === 'fidelity'));
 });
 
 test('previous month coverage ignores unrelated dates and cold cache, but flags plausible missing payments', async () => {

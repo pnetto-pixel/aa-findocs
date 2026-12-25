@@ -1572,7 +1572,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
           const { events: bondEventsArr } = buildBondEvents(bondIncome);
           const allEvents = [...stockEvents, ...bondEventsArr, ...taxEvents];
           setDivEvents(allEvents);
-          setIncomeState(json?.meta?.payDatesWarm === false || json?.meta?.payDateUncertainSkipped > 0 ? "partial" : "ready");
+          setIncomeState(json?.meta?.payDatesWarm === false || json?.meta?.payDateUncertainSkipped > 0 || json?.meta?.historyUnavailableTickers > 0 ? "partial" : "ready");
           const todayMs = Date.now();
           const ttmCutoff = new Date(todayMs - 365 * 86400000).toISOString().slice(0, 10);
           const map = {};
