@@ -2,7 +2,7 @@ import { SingleFilter } from "./PortfolioFilters.jsx";
 import { useDialog } from "./useDialog.js";
 import InfoHelp from "./InfoHelp.jsx";
 import { PreferenceStatus, PurchaseExclusions } from "./RebalanceControls.jsx";
-import { allocationByHolding, exDellAllocation, groupExDellAllocation, holdingsForAllocationScope, rebalanceExclusionOptions, tickerKey, withoutAllocationCash } from "./lib/holdingsAllocation.js";
+import { allocationByHolding, dayChange, exDellAllocation, groupExDellAllocation, holdingsForAllocationScope, rebalanceExclusionOptions, tickerKey, withoutAllocationCash } from "./lib/holdingsAllocation.js";
 import { PER_ASSET_TARGET, standardRebalance } from "./lib/standardRebalance.js";
 import { MONTHLY_ROUNDING_CENTS, suggestContributionPurchases } from "./lib/rankedRebalance.js";
 import { dollarsToBudgetCents } from "./lib/rebalanceBudget.js";
@@ -122,6 +122,14 @@ function maskMoney(n, hidden, opts = {}) {
 function fmtPct(n, digits = 2) {
   if (n == null || isNaN(n)) return "—";
   return `${n.toFixed(digits)}%`;
+}
+
+// Above target is red, below is green like the BUY orders. A difference that
+// rounds to 0.00 stays neutral.
+function driftColor(drift) {
+  if (drift == null) return T.textFaint;
+  if (Math.abs(drift) < 0.005) return T.textDim;
+  return drift > 0 ? T.red : T.green;
 }
 
 function fmtNum(n) {
@@ -1691,24 +1699,17 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   const displayTotal = !displayCoverage.complete ? null : isExDell ? (exDell.complete ? exDell.total : null) : totalValue;
   const displayTarget = isExDell ? (exDell.targetSum > 0 ? 100 : null) : totalTarget;
 
+  const displayDayChange = useMemo(() => dayChange(displayHoldings), [displayHoldings]);
+
   const deltaColorMap = useMemo(() => {
-    const ranked = displayHoldings
-      .filter((h) => !isCash(h) && h.target > 0)
-      .map((h) => {
-        if (displayAllocations) return { id: h.id, drift: displayAllocations.get(h)?.gap ?? null };
-        const v = holdingValue(h);
-        const actualPct = v && totalValue > 0 ? (v / totalValue) * 100 : null;
-        const drift = actualPct != null ? actualPct - h.target : null;
-        return { id: h.id, drift };
-      })
-      .filter((x) => x.drift != null)
-      .sort((a, b) => b.drift - a.drift);
     const map = new Map();
-    ranked.forEach((x, i) => {
-      if (i < 10) map.set(x.id, T.red);
-      else if (i >= ranked.length - 10) map.set(x.id, T.green);
-      else map.set(x.id, T.textDim);
-    });
+    for (const h of displayHoldings) {
+      if (isCash(h) || !(h.target > 0)) continue;
+      const v = holdingValue(h);
+      const drift = displayAllocations ? displayAllocations.get(h)?.gap ?? null
+        : v && totalValue > 0 ? (v / totalValue) * 100 - h.target : null;
+      if (drift != null) map.set(h.id, driftColor(drift));
+    }
     return map;
   }, [displayHoldings, displayAllocations, totalValue, usdBrlRate]);
 
@@ -2842,8 +2843,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
     if (allocationView === "ex-dell") {
       const groups = groupExDellAllocation(exDell, chartGrouping === "class");
       const colorMap = Object.fromEntries(groups.map((g, i) => [g.key, DONUT_COLORS[i % DONUT_COLORS.length]]));
-      const dayChangeMap = new Map(groups.filter(g => g.dayValue > 0).map(g => [g.key, g.dayWeighted / g.dayValue]));
-      const dayValue = groups.reduce((sum, g) => sum + g.dayValue, 0);
+      const dayChangeMap = new Map(groups.map(g => [g.key, dayChange(g.holdings)?.pct]));
       const signed = groups.some(g => g.actual < 0);
       return {
         colorMap, dayChangeMap, legendRows: groups,
@@ -2852,7 +2852,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           key: g.key, label: g.label, pct: g.actual, value: g.value, color: colorMap[g.key],
         })),
         totalTarget: displayTarget, totalActualValue: displayTotal,
-        portfolioDayChange: dayValue > 0 ? groups.reduce((sum, g) => sum + g.dayWeighted, 0) / dayValue : null,
       };
     }
 
@@ -2861,9 +2860,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
 
     const targetMap = new Map();
     const actualMap = new Map();
-    // For day change: per-key sum(value) and sum(value * dayPct)
-    const dayValueSum = new Map();
-    const dayWeightedSum = new Map();
+    const holdingsByKey = new Map();
 
     holdings.forEach((h) => {
       const key = keyOf(h);
@@ -2874,38 +2871,10 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
       if (v > 0) {
         actualMap.set(key, (actualMap.get(key) || 0) + v);
       }
-      // Day change only applies to auto holdings with both prices
-      if (
-        h.type !== "manual" &&
-        h.price != null &&
-        h.previousClose != null &&
-        h.previousClose !== 0 &&
-        v > 0
-      ) {
-        const dayPct = ((h.price - h.previousClose) / h.previousClose) * 100;
-        dayValueSum.set(key, (dayValueSum.get(key) || 0) + v);
-        dayWeightedSum.set(key, (dayWeightedSum.get(key) || 0) + v * dayPct);
-      }
+      holdingsByKey.set(key, [...(holdingsByKey.get(key) || []), h]);
     });
 
-    // Compute weighted day change per key
-    const dayChangeMap = new Map();
-    for (const k of dayValueSum.keys()) {
-      const totalV = dayValueSum.get(k);
-      if (totalV > 0) {
-        dayChangeMap.set(k, dayWeightedSum.get(k) / totalV);
-      }
-    }
-
-    // Portfolio-wide weighted day change
-    let portfolioDayValue = 0;
-    let portfolioDayWeighted = 0;
-    for (const k of dayValueSum.keys()) {
-      portfolioDayValue += dayValueSum.get(k);
-      portfolioDayWeighted += dayWeightedSum.get(k);
-    }
-    const portfolioDayChange =
-      portfolioDayValue > 0 ? portfolioDayWeighted / portfolioDayValue : null;
+    const dayChangeMap = new Map([...holdingsByKey].map(([key, rows]) => [key, dayChange(rows)?.pct]));
 
     // Stable sort + color assignment
     const allKeys = Array.from(new Set([...targetMap.keys(), ...actualMap.keys()])).sort();
@@ -2948,7 +2917,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
       totalActualValue,
       colorMap,
       dayChangeMap,
-      portfolioDayChange,
     };
   }, [holdings, chartGrouping, allocationView, exDell, displayTarget, displayTotal, usdBrlRate]);
 
@@ -3813,6 +3781,18 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             >
               {displayTotal == null ? "—" : maskMoney(displayTotal, valuesHidden)}
             </div>
+            {displayTotal != null && displayDayChange && (
+              <div style={{ marginTop: 8, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
+                Day
+                <output aria-label="Day change in dollars" style={{
+                  color: displayDayChange.amount > 0 ? T.green : displayDayChange.amount < 0 ? T.red : T.textDim,
+                }}>
+                  {!valuesHidden && displayDayChange.amount > 0 ? "+" : ""}{maskMoney(displayDayChange.amount, valuesHidden)}
+                  {" "}({displayDayChange.pct > 0 ? "+" : ""}{fmtPct(displayDayChange.pct)})
+                </output>
+                <InfoHelp title="Day change">Compares the latest price with the previous close for positions with a daily quote. When the market is closed, it shows the last session. Cash and assets with a manual value are not included. B3 positions use the current USD/BRL rate for both prices, so currency moves are not counted. Shares bought today also count from the previous close.</InfoHelp>
+              </div>
+            )}
             <div
               style={{
                 marginTop: 10,
@@ -3877,7 +3857,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                         }}
                       >
                         <span>Allocation{isExDell ? " · Ex-DELL" : ""}</span>
-                        {(chartData.portfolioDayChange != null || isExDell) && (
+                        {(displayDayChange?.pct != null || isExDell) && (
                           <output
                             aria-label={isExDell ? "Ex-DELL day change" : "Portfolio day change"}
                             style={{
@@ -3885,9 +3865,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                               letterSpacing: "0.04em",
                               fontSize: 11,
                               color:
-                                chartData.portfolioDayChange > 0
+                                displayDayChange?.pct > 0
                                   ? T.green
-                                  : chartData.portfolioDayChange < 0
+                                  : displayDayChange?.pct < 0
                                   ? T.red
                                   : T.textDim,
                               display: "inline-flex",
@@ -3895,15 +3875,15 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                               gap: 3,
                             }}
                           >
-                            {chartData.portfolioDayChange == null ? null : chartData.portfolioDayChange > 0 ? (
+                            {displayDayChange?.pct == null ? null : displayDayChange?.pct > 0 ? (
                               <TrendingUp size={10} strokeWidth={2.5} />
-                            ) : chartData.portfolioDayChange < 0 ? (
+                            ) : displayDayChange?.pct < 0 ? (
                               <TrendingDown size={10} strokeWidth={2.5} />
                             ) : (
                               <Minus size={10} strokeWidth={2.5} />
                             )}
-                            {chartData.portfolioDayChange > 0 ? "+" : ""}
-                            {fmtPct(chartData.portfolioDayChange)}
+                            {displayDayChange?.pct > 0 ? "+" : ""}
+                            {fmtPct(displayDayChange?.pct)}
                           </output>
                         )}
                         {sp500 && sp500.dayChangePct != null && (
@@ -6451,18 +6431,6 @@ function ChartLegend({ colorMap, targetSlices, actualSlices, dayChangeMap, legen
   const hasUnallocated = targetSlices.some((s) => s.isUnallocated);
   const unallocPct = hasUnallocated ? targetSlices.find((s) => s.isUnallocated).pct : 0;
 
-  // Build top-10 / bottom-10 sets for rank-based DELTA coloring
-  const driftList = allKeys
-    .map((key) => {
-      const t = targetMap.get(key);
-      const a = actualMap.get(key);
-      return { key, drift: a != null && t != null ? a - t : null };
-    })
-    .filter((x) => x.drift != null)
-    .sort((a, b) => b.drift - a.drift);
-  const top10Keys = new Set(driftList.slice(0, 10).map((x) => x.key));
-  const bottom10Keys = new Set(driftList.slice(-10).map((x) => x.key));
-
   // 5-column grid: name | target | actual | drift | day
   const grid = "1fr auto auto auto auto";
   const colMin = 38;
@@ -6503,15 +6471,6 @@ function ChartLegend({ colorMap, targetSlices, actualSlices, dayChangeMap, legen
         const t = targetMap.get(key);
         const a = actualMap.get(key);
         const drift = a != null && t != null ? a - t : null;
-        const driftColor =
-          drift == null
-            ? T.textFaint
-            : top10Keys.has(key)
-            ? T.red
-            : bottom10Keys.has(key)
-            ? T.green
-            : T.textDim;
-
         const day = dayChangeMap?.get(key);
         const dayColor =
           day == null
@@ -6561,7 +6520,7 @@ function ChartLegend({ colorMap, targetSlices, actualSlices, dayChangeMap, legen
             <div style={{ textAlign: "right", color: T.text, minWidth: colMin }}>
               {a != null ? fmtPct(a) : "—"}
             </div>
-            <div style={{ textAlign: "right", color: driftColor, minWidth: colMin + 8 }}>
+            <div style={{ textAlign: "right", color: driftColor(drift), minWidth: colMin + 8 }}>
               {drift != null
                 ? `${drift > 0 ? "+" : ""}${drift.toFixed(2)}`
                 : "—"}

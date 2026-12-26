@@ -2,9 +2,20 @@
 
 As entregas estão no [histórico de versões](CHANGELOG.md). O [contexto técnico](CONTEXT.md) descreve o funcionamento atual e o [plano original](plans/revisao-v1.33.1.md) registra os critérios da revisão.
 
+## Auditoria de 26/12/2026
+
+- Sincronização diária da Fidelity com Vercel Schedules, protegida por `CRON_SECRET`, só para revisão.
+- `api/perf-history.js`: cache curto quando falta o preço de algum ticker.
+- Totais do mês em `src/Dividends.jsx` com a data local, incluindo a comparação com o ano anterior e a tabela por posição.
+- Textos de 8 e 10 px e alvos de toque pequenos. Fontes hospedadas no app.
+- Calendário de renda projetada para 12 meses.
+- Aprovação automática dos dividendos da Fidelity que batem com o esperado, depois da sincronização diária.
+- Dividir `App.jsx` e `Transactions.jsx` e reunir as cores aos poucos, junto com outras mudanças.
+
+O usuário confirmou em produção os dividendos da v1.35.5 e da v1.35.6: aviso ausente, sem duplicatas e STOR igual ao extrato.
+
 ## Validações da série 1.35
 
-- Conferir em produção os totais de dezembro de 2025 em Dividends (TFLO deve somar US$ 68,34 conforme o extrato) e a lista do ícone de informação após o deploy da v1.35.5.
 - Conferir na próxima sincronização autorizada as pendências com divergência de data, quantidade ou taxas antes de aprovar. A revisão mostra os campos extras que o SimpleFin fornecer ao tocar em uma operação. Os testes de conciliação usam dados fictícios.
 - Avaliar uma série de retorno total do SPY com dividendos reinvestidos para uma comparação futura. A série atual acompanha o preço.
 - Confirmar a configuração do Google no build e no servidor, o titular do feed e o suporte do Redis a scripts com múltiplas chaves. Testar sessão, expiração, revogação e contas separadas em ambiente isolado.

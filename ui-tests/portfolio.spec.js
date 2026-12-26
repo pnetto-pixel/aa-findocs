@@ -183,3 +183,22 @@ test("whole ticker classes can be excluded and restored from a collapsed filter"
   await expect(filter).toHaveCount(0);
   expect(state.errors).toEqual([]);
 });
+
+test("Holdings shows the day change in dollars and colors Delta by side",async({page})=>{
+  const rows=[["AAA","Stocks",60],["BBB","Bonds",20],["CCC","Alternative",20]];
+  const state=await openApp(page,{
+    holdings:rows.map(([ticker,assetClass,target],i)=>({...holding,id:"h"+i,ticker,assetClass,target,qty:100,price:15,previousClose:14})),
+    transactions:rows.map(([ticker,assetClass],i)=>({...trade,id:"t"+i,ticker,assetClass,qty:100})),
+  });
+  const day=page.getByLabel("Day change in dollars");
+  await expect(day).toHaveText("+$300.00 (+7.14%)");
+  const red="rgb(232, 140, 140)",green="rgb(125, 211, 164)";
+  await expect(page.getByText("-26.67",{exact:true}).first()).toHaveCSS("color",green);
+  await expect(page.getByText("+13.33",{exact:true}).first()).toHaveCSS("color",red);
+  await button(page,"Day change information").click();
+  await expect(page.getByRole("dialog",{name:"Day change"})).toContainText("previous close");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button",{name:/hide/i}).first().click();
+  await expect(day).toHaveText("$ •••• (+7.14%)");
+  expect(state.errors).toEqual([]);
+});

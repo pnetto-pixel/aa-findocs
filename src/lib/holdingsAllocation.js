@@ -35,6 +35,20 @@ export function exDellAllocation(holdings, usdBrlRate) {
   return normalizeAllocation(rows);
 }
 
+// Gain or loss since the previous close, over the holdings that have both
+// prices. The percentage uses the previous value, so it always carries the sign
+// of the amount. Cash and assets with a manual value have no daily quote.
+export function dayChange(holdings) {
+  let amount = 0, base = 0;
+  for (const h of holdings) {
+    const qty = number(h.qty), price = number(h.price), previous = number(h.previousClose);
+    if (h.type === "manual" || !(qty > 0) || !(price > 0) || !(previous > 0)) continue;
+    amount += qty * (price - previous);
+    base += qty * previous;
+  }
+  return base > 0 ? { amount, pct: amount / base * 100 } : null;
+}
+
 function normalizeAllocation(rows) {
   const total = rows.reduce((sum, row) => sum + (row.value ?? 0), 0);
   const targetSum = rows.reduce((sum, row) => sum + row.rawTarget, 0);
@@ -74,16 +88,12 @@ export function groupExDellAllocation(allocation, byClass) {
     const key = byClass ? row.classId : row.id;
     const group = groups.get(key) || {
       key, label: byClass ? row.assetClass : row.cash ? row.name : row.ticker || row.name, value: 0, target: 0,
-      dayValue: 0, dayWeighted: 0, unknown: false,
+      holdings: [], unknown: false,
     };
     group.value += row.value ?? 0;
     group.unknown ||= row.value == null;
     group.target += row.target ?? 0;
-    const h = row.holding;
-    if (h.type !== "manual" && row.value > 0 && Number(h.previousClose) > 0 && row.sharePrice > 0) {
-      group.dayValue += row.value;
-      group.dayWeighted += row.value * 100 * (row.sharePrice / Number(h.previousClose) - 1);
-    }
+    group.holdings.push(row.holding);
     groups.set(key, group);
   }
   return [...groups.values()]

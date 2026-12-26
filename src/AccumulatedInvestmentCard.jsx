@@ -86,7 +86,7 @@ export default function AccumulatedInvestmentCard({ transactions, usdBrlRate, va
               </div>
             : (
               <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={rows} margin={{ top: 8, right: 4, left: 0, bottom: 50 }} accessibilityLayer>
+                <BarChart data={rows} margin={{ top: 8, right: 4, left: 0, bottom: 0 }} accessibilityLayer>
                   <CartesianGrid strokeDasharray="3 3" stroke={T.border} vertical={false} />
                   <XAxis dataKey="label" interval={xInterval} angle={-45} textAnchor="end"
                     tick={{ fontFamily: fontMono, fontSize: 11, fill: T.textDim }}
