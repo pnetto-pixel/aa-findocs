@@ -214,7 +214,7 @@ function Label({ children }) {
     <div
       style={{
         fontFamily: FONT_MONO,
-        fontSize: 10,
+        fontSize: 11,
         letterSpacing: "0.18em",
         color: T.textDim,
         textTransform: "uppercase",
@@ -372,7 +372,7 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
       <div
         style={{
           fontFamily: FONT_MONO,
-          fontSize: 10,
+          fontSize: 11,
           letterSpacing: "0.2em",
           color: T.gold,
           textTransform: "uppercase",
@@ -538,7 +538,7 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
             }}
           >
             <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.18em", color: T.textDim, textTransform: "uppercase" }}>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.18em", color: T.textDim, textTransform: "uppercase" }}>
                 Generate Synthetic Bond ID
               </div>
               <button
@@ -894,7 +894,7 @@ function ScrollHintTable({ children, style, leftFadeOffset = 0, fadeBg = T.card 
             display: "flex",
             alignItems: "center",
             fontFamily: FONT_MONO,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: "0.1em",
             textTransform: "uppercase",
             color: T.textDim,
@@ -961,7 +961,7 @@ function CompactTransactions({ rows, selected, toggleSelect, toggleAll, onEdit, 
   const [expanded, setExpanded] = useState(null);
   return (
     <div style={{ font: "12px " + FONT_MONO }}>
-      <label style={{ color: T.textDim, display: "flex", alignItems: "center", gap: 8, minHeight: 38 }}>
+      <label style={{ color: T.textDim, display: "flex", alignItems: "center", gap: 8, minHeight: 44 }}>
         <input type="checkbox" disabled={!rows.length} checked={rows.length > 0 && rows.every(tx => selected.has(tx.id))}
           onChange={toggleAll} style={{ accentColor: T.gold }} />
         Select all visible
@@ -975,14 +975,14 @@ function CompactTransactions({ rows, selected, toggleSelect, toggleAll, onEdit, 
         return (
           <div key={tx.id} style={{ borderTop: "1px solid " + T.border, background: active ? T.card : "transparent" }}>
             <div style={{ display: "flex", alignItems: "center" }}>
-              <input type="checkbox" aria-label={"Select " + tx.ticker + " " + tx.date}
-                checked={selected.has(tx.id)} onChange={() => toggleSelect(tx.id)} style={{ accentColor: T.gold }} />
+              <label className="check-hit" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={"Select " + tx.ticker + " " + tx.date}
+                checked={selected.has(tx.id)} onChange={() => toggleSelect(tx.id)} style={{ accentColor: T.gold }} /></label>
               <button type="button" aria-expanded={active} onClick={() => setExpanded(active ? null : tx.id)}
                 style={{ display: "flex", flex: 1, minWidth: 0, alignItems: "center", gap: 6, padding: "12px 4px",
                   color: T.text, background: "transparent", border: 0, font: "inherit", textAlign: "left", cursor: "pointer" }}>
                 <span style={{ display: "grid", gap: 5, flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                   <strong>{tx.ticker}</strong>
-                  <time style={{ color: T.textDim, fontSize: 10 }}>{tx.date}</time>
+                  <time style={{ color: T.textDim, fontSize: 11 }}>{tx.date}</time>
                 </span>
                 <span style={{ display: "grid", textAlign: "right", gap: 5, maxWidth: "57%", overflowWrap: "anywhere" }}>
                   <strong>{hidden ? "••••" : fmtMoney(transactionValue(tx.qty, tx.price), currency)}</strong>
@@ -1329,10 +1329,10 @@ function TransactionTable({
         >
           {label}
           {sorted && (
-            <span style={{ fontSize: 9 }}>{sort.dir === "asc" ? "↑" : "↓"}</span>
+            <span style={{ fontSize: 11 }}>{sort.dir === "asc" ? "↑" : "↓"}</span>
           )}
           {filtered && !sorted && (
-            <span style={{ fontSize: 9, color: T.gold }}>•</span>
+            <span style={{ fontSize: 11, color: T.gold }}>•</span>
           )}
         </FilterButton>
       </th>
@@ -1376,7 +1376,7 @@ function TransactionTable({
                 color: T.text,
                 padding: "6px 10px",
                 fontFamily: FONT_MONO,
-                fontSize: 10,
+                fontSize: 11,
                 letterSpacing: "0.1em",
                 textTransform: "uppercase",
                 cursor: "pointer",
@@ -1430,7 +1430,7 @@ function TransactionTable({
               color: T.red,
               padding: "6px 10px",
               fontFamily: FONT_MONO,
-              fontSize: 10,
+              fontSize: 11,
               letterSpacing: "0.1em",
               textTransform: "uppercase",
               cursor: "pointer",
@@ -1489,7 +1489,7 @@ function TransactionTable({
             <div
               style={{
                 fontFamily: FONT_MONO,
-                fontSize: 10,
+                fontSize: 11,
                 letterSpacing: "0.2em",
                 color: T.red,
                 textTransform: "uppercase",
@@ -1601,7 +1601,7 @@ function TransactionTable({
                 textAlign: "center",
               }}
             >
-              <input
+              <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                 type="checkbox"
                 checked={
                   visible.length > 0 &&
@@ -1610,12 +1610,12 @@ function TransactionTable({
                 onChange={toggleSelectAllVisible}
                 style={{ accentColor: T.gold, cursor: "pointer" }}
                 title="Select all visible"
-              />
+              /></label>
             </th>
             {renderHeaderCell({ col: "date", label: "Date" })}
             {renderHeaderCell({ col: "side", label: "B/S" })}
             {renderHeaderCell({ col: "ticker", label: "Ticker" })}
-            <th style={{ padding: "10px 4px", borderBottom: `1px solid ${T.border}`, background: T.card, color: T.textDim, fontSize: 10, fontWeight: 500, textAlign: "left" }}>Tax</th>
+            <th style={{ padding: "10px 4px", borderBottom: `1px solid ${T.border}`, background: T.card, color: T.textDim, fontSize: 11, fontWeight: 500, textAlign: "left" }}>Tax</th>
             {renderHeaderCell({ col: "assetClass", label: "Class" })}
             {renderHeaderCell({ col: "qty", label: "Qty", align: "right" })}
             {renderHeaderCell({ col: "price", label: "Price", align: "right" })}
@@ -1676,7 +1676,7 @@ function TransactionTable({
                   color: T.text,
                   padding: "4px 4px",
                   fontFamily: FONT_MONO,
-                  fontSize: 10,
+                  fontSize: 11,
                   outline: "none",
                 };
                 const onKey = (e) => {
@@ -1692,12 +1692,12 @@ function TransactionTable({
                     }}
                   >
                     <td style={{ ...cellStyle, textAlign: "center" }}>
-                      <input
+                      <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                         type="checkbox"
                         checked={isSelected}
                         onChange={() => toggleSelect(tx.id)}
                         style={{ accentColor: T.gold, cursor: "pointer" }}
-                      />
+                      /></label>
                     </td>
                     <td style={cellStyle}>
                       <input
@@ -1728,7 +1728,7 @@ function TransactionTable({
                         style={{ ...inputStyle, textTransform: "uppercase" }}
                       />
                     </td>
-                    <td style={{ ...cellStyle, textAlign: "center", color: T.textDim, fontSize: 9 }}>{taxLabel}</td>
+                    <td style={{ ...cellStyle, textAlign: "center", color: T.textDim, fontSize: 11 }}>{taxLabel}</td>
                     <td style={cellStyle}>
                       <select
                         value={draft.assetClass}
@@ -1765,7 +1765,7 @@ function TransactionTable({
                         style={{ ...inputStyle, textAlign: "right" }}
                       />
                     </td>
-                    <td style={{ ...cellStyle, paddingInline: 4, textAlign: "right", whiteSpace: "nowrap", fontSize: 10, color: T.textDim }}>
+                    <td style={{ ...cellStyle, paddingInline: 4, textAlign: "right", whiteSpace: "nowrap", fontSize: 11, color: T.textDim }}>
                       {valuesHidden ? "••••" : fmtPrice(transactionValue(draft.qty, draft.price), currencyForAssetClass(draft.assetClass) || "USD")}
                     </td>
                     <td style={cellStyle}>
@@ -1843,20 +1843,20 @@ function TransactionTable({
                   }
                 >
                   <td style={{ padding: "8px 4px", textAlign: "center" }}>
-                    <input
+                    <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                       type="checkbox"
                       checked={isSelected}
                       onChange={() => toggleSelect(tx.id)}
                       onClick={(e) => e.stopPropagation()}
                       style={{ accentColor: T.gold, cursor: "pointer" }}
-                    />
+                    /></label>
                   </td>
                   <td
                     style={{
                       padding: "8px 4px",
                       color: T.text,
                       whiteSpace: "nowrap",
-                      fontSize: 10,
+                      fontSize: 11,
                     }}
                   >
                     {tx.date}
@@ -1864,7 +1864,7 @@ function TransactionTable({
                   <td style={{ padding: "8px 4px" }}>
                     <span
                       style={{
-                        fontSize: 9,
+                        fontSize: 11,
                         letterSpacing: "0.1em",
                         textTransform: "uppercase",
                         padding: "2px 5px",
@@ -1903,7 +1903,7 @@ function TransactionTable({
                     </span>
                   </td>
                   <td style={{ padding: "4px 2px" }}>
-                    <button type="button" disabled={busy || valuesHidden || editingId != null} onClick={(event) => { event.stopPropagation(); onTaxEdit?.(tx.id); }} onDoubleClick={event => event.stopPropagation()} aria-label={`Tax details for ${tx.ticker} ${tx.date}${isRepurchase ? ", linked harvesting repurchase" : ""}${tx.harvestLots?.length ? ", sold lots linked" : ""}`} style={{ minHeight: 36, width: "100%", padding: "4px 2px", border: 0, borderRadius: 3, background: taxLabel !== "—" ? "rgba(201,169,97,.08)" : "transparent", color: taxLabel !== "—" || tx.harvestLots?.length ? T.gold : T.textFaint, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: FONT_MONO, fontSize: 9, cursor: "pointer" }}>
+                    <button type="button" disabled={busy || valuesHidden || editingId != null} onClick={(event) => { event.stopPropagation(); onTaxEdit?.(tx.id); }} onDoubleClick={event => event.stopPropagation()} aria-label={`Tax details for ${tx.ticker} ${tx.date}${isRepurchase ? ", linked harvesting repurchase" : ""}${tx.harvestLots?.length ? ", sold lots linked" : ""}`} style={{ minHeight: 36, width: "100%", padding: "4px 2px", border: 0, borderRadius: 3, background: taxLabel !== "—" ? "rgba(201,169,97,.08)" : "transparent", color: taxLabel !== "—" || tx.harvestLots?.length ? T.gold : T.textFaint, display: "inline-flex", alignItems: "center", justifyContent: "center", gap: 3, fontFamily: FONT_MONO, fontSize: 11, cursor: "pointer" }}>
                       {taxLabel}
                       {!tx.harvestSale && tx.harvestLots?.length > 0 && <Link2 size={10} />}
                     </button>
@@ -1912,7 +1912,7 @@ function TransactionTable({
                     style={{
                       padding: "8px 4px",
                       color: T.textDim,
-                      fontSize: 10,
+                      fontSize: 11,
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
@@ -1936,12 +1936,12 @@ function TransactionTable({
                       color: valuesHidden ? T.textFaint : T.text,
                       textAlign: "right",
                       whiteSpace: "nowrap",
-                      fontSize: 10,
+                      fontSize: 11,
                     }}
                   >
                     {valuesHidden ? "••••" : fmtPrice(tx.price, cur)}
                   </td>
-                  <td style={{ padding: "8px 4px", color: valuesHidden ? T.textFaint : T.text, textAlign: "right", whiteSpace: "nowrap", fontSize: 10 }}>
+                  <td style={{ padding: "8px 4px", color: valuesHidden ? T.textFaint : T.text, textAlign: "right", whiteSpace: "nowrap", fontSize: 11 }}>
                     {valuesHidden ? "••••" : fmtPrice(transactionValue(tx.qty, tx.price), cur)}
                   </td>
                   <td
@@ -1950,7 +1950,7 @@ function TransactionTable({
                       color: valuesHidden ? T.textFaint : tx.fee ? T.text : T.textFaint,
                       textAlign: "right",
                       whiteSpace: "nowrap",
-                      fontSize: 10,
+                      fontSize: 11,
                     }}
                   >
                     {valuesHidden ? "••••" : tx.fee ? fmtPrice(tx.fee, cur) : "—"}
@@ -1962,7 +1962,7 @@ function TransactionTable({
                       overflow: "hidden",
                       textOverflow: "ellipsis",
                       whiteSpace: "nowrap",
-                      fontSize: 10,
+                      fontSize: 11,
                     }}
                   >
                     {valuesHidden ? "••••" : tx.notes || "—"}
@@ -2182,7 +2182,7 @@ function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }
   };
   const labelStyle = {
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.18em",
     color: T.textDim,
     textTransform: "uppercase",
@@ -2197,7 +2197,7 @@ function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }
 
   const tdH = {
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.10em",
     textTransform: "uppercase",
     fontWeight: 500,
@@ -2249,7 +2249,7 @@ function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
           <div style={{
             fontFamily: FONT_MONO,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: "0.2em",
             color: T.gold,
             textTransform: "uppercase",
@@ -2384,7 +2384,7 @@ function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }
             </div>
             {factorErr && <div style={errStyle}>{factorErr}</div>}
             {isFinite(num) && isFinite(den) && den > 0 && !factorErr && (
-              <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, marginTop: 4 }}>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, marginTop: 4 }}>
                 Each share becomes {(num / den).toFixed(4).replace(/\.?0+$/, "")} shares. Price divided by same factor.
               </div>
             )}
@@ -2402,7 +2402,7 @@ function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }
           }}>
             <div style={{
               fontFamily: FONT_MONO,
-              fontSize: 10,
+              fontSize: 11,
               letterSpacing: "0.15em",
               textTransform: "uppercase",
               color: T.textDim,
@@ -3184,7 +3184,7 @@ function ImportModal({
                         padding: "8px 0",
                         cursor: "pointer",
                         fontFamily: FONT_MONO,
-                        fontSize: 10,
+                        fontSize: 11,
                         letterSpacing: "0.18em",
                         textTransform: "uppercase",
                         color: active ? T.gold : T.textDim,
@@ -3324,7 +3324,7 @@ function ImportModal({
                           borderRadius: 4,
                           padding: "6px 12px",
                           fontFamily: FONT_MONO,
-                          fontSize: 10,
+                          fontSize: 11,
                           letterSpacing: "0.1em",
                           textTransform: "uppercase",
                           fontWeight: 700,
@@ -3335,18 +3335,18 @@ function ImportModal({
                         <RefreshCw size={11} className={fidSyncing ? "spin" : undefined} />
                         {fidSyncing ? "Syncing…" : "Sync Fidelity"}
                       </button>
-                      <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textDim }}>
+                      <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textDim }}>
                         {fidSyncStatus?.lastSync
                           ? `Last sync: ${new Date(fidSyncStatus.lastSync).toLocaleString()}`
                           : "Never synced"}
                       </span>
                       {fidSyncStatus?.lastError && (
-                        <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.red }}>
+                        <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.red }}>
                           {fidSyncStatus.lastError}
                         </span>
                       )}
                       {fidSyncMessage && (
-                        <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textDim }}>
+                        <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textDim }}>
                           {fidSyncMessage}
                         </span>
                       )}
@@ -3378,7 +3378,7 @@ function ImportModal({
                               padding: "10px 14px",
                               color: T.gold,
                               fontFamily: FONT_MONO,
-                              fontSize: 10,
+                              fontSize: 11,
                               letterSpacing: "0.15em",
                               textTransform: "uppercase",
                             }}
@@ -3390,7 +3390,7 @@ function ImportModal({
                                 background: T.gold,
                                 color: "#0b0d10",
                                 fontFamily: FONT_MONO,
-                                fontSize: 9,
+                                fontSize: 11,
                                 fontWeight: 700,
                                 padding: "1px 6px",
                                 borderRadius: 8,
@@ -3420,7 +3420,7 @@ function ImportModal({
                                 <thead>
                                   <tr>
                                     <th style={{ width: 28 }}>
-                                      <input
+                                      <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                                         type="checkbox"
                                         checked={pendingFidChecked.size === pendingFid.length}
                                         onChange={(e) => {
@@ -3430,7 +3430,7 @@ function ImportModal({
                                             setPendingFidChecked(new Set());
                                           }
                                         }}
-                                      />
+                                      /></label>
                                     </th>
                                     {["Date", "B/S", "Ticker", "Qty", "Price"].map((h) => (
                                       <th
@@ -3438,7 +3438,7 @@ function ImportModal({
                                         style={{
                                           textAlign: h === "Qty" || h === "Price" ? "right" : "left",
                                           fontFamily: FONT_MONO,
-                                          fontSize: 9,
+                                          fontSize: 11,
                                           letterSpacing: "0.1em",
                                           textTransform: "uppercase",
                                           color: T.textFaint,
@@ -3475,11 +3475,11 @@ function ImportModal({
                                         style={{ borderTop: `1px solid ${T.border}`, cursor: expandable ? "pointer" : undefined }}
                                       >
                                         <td style={{ padding: "4px 0" }} onClick={(e) => e.stopPropagation()}>
-                                          <input
+                                          <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                                             type="checkbox"
                                             checked={pendingFidChecked.has(key)}
                                             onChange={() => togglePendingFid(key)}
-                                          />
+                                          /></label>
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, padding: "4px 8px" }}>
                                           {t.date}
@@ -3495,7 +3495,7 @@ function ImportModal({
                                                 style={{
                                                   flexShrink: 0,
                                                   fontFamily: FONT_MONO,
-                                                  fontSize: 8,
+                                                  fontSize: 11,
                                                   fontWeight: 700,
                                                   letterSpacing: "0.08em",
                                                   color: tag.color,
@@ -3520,7 +3520,7 @@ function ImportModal({
                                       {expanded && (
                                         <tr style={{ borderTop: `1px solid ${T.border}` }}>
                                           <td colSpan={6} style={{ padding: "8px", background: T.cardElev }}>
-                                            <div style={{ fontFamily: FONT_MONO, fontSize: 9, color: T.textFaint }}>
+                                            <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint }}>
                                               {fields.map(([k, v]) => (
                                                 <div key={k}>
                                                   <span style={{ color: T.textDim }}>{k}</span>: {String(v)}
@@ -3549,7 +3549,7 @@ function ImportModal({
                                   borderRadius: 4,
                                   padding: "8px 14px",
                                   fontFamily: FONT_MONO,
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   letterSpacing: "0.1em",
                                   textTransform: "uppercase",
                                   fontWeight: 700,
@@ -3569,7 +3569,7 @@ function ImportModal({
                                   borderRadius: 4,
                                   padding: "8px 14px",
                                   fontFamily: FONT_MONO,
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   letterSpacing: "0.1em",
                                   textTransform: "uppercase",
                                   cursor: approvingFid ? "default" : "pointer",
@@ -3597,7 +3597,7 @@ function ImportModal({
                               padding: "10px 14px",
                               color: T.gold,
                               fontFamily: FONT_MONO,
-                              fontSize: 10,
+                              fontSize: 11,
                               letterSpacing: "0.15em",
                               textTransform: "uppercase",
                             }}
@@ -3609,7 +3609,7 @@ function ImportModal({
                                 background: T.gold,
                                 color: "#0b0d10",
                                 fontFamily: FONT_MONO,
-                                fontSize: 9,
+                                fontSize: 11,
                                 fontWeight: 700,
                                 padding: "1px 6px",
                                 borderRadius: 8,
@@ -3639,7 +3639,7 @@ function ImportModal({
                                   <thead>
                                     <tr>
                                       <th style={{ width: 28 }}>
-                                        <input
+                                        <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                                           type="checkbox"
                                           checked={pendingFidBondChecked.size === pendingFidBond.length}
                                           onChange={(e) => {
@@ -3649,7 +3649,7 @@ function ImportModal({
                                               setPendingFidBondChecked(new Set());
                                             }
                                           }}
-                                        />
+                                        /></label>
                                       </th>
                                       {["Date", "Kind", "Ticker", "Amount"].map((h) => (
                                         <th
@@ -3657,7 +3657,7 @@ function ImportModal({
                                           style={{
                                             textAlign: h === "Amount" ? "right" : "left",
                                             fontFamily: FONT_MONO,
-                                            fontSize: 9,
+                                            fontSize: 11,
                                             letterSpacing: "0.1em",
                                             textTransform: "uppercase",
                                             color: T.textFaint,
@@ -3685,11 +3685,11 @@ function ImportModal({
                                       return (
                                       <tr key={e.id} style={{ borderTop: `1px solid ${T.border}` }}>
                                         <td style={{ padding: "4px 0" }}>
-                                          <input
+                                          <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                                             type="checkbox"
                                             checked={pendingFidBondChecked.has(e.id)}
                                             onChange={() => togglePendingFidBond(e.id)}
-                                          />
+                                          /></label>
                                         </td>
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, padding: "4px 8px" }}>
                                           {e.date}
@@ -3712,7 +3712,7 @@ function ImportModal({
                                                 color: T.gold,
                                                 padding: "2px 4px",
                                                 fontFamily: FONT_MONO,
-                                                fontSize: 10,
+                                                fontSize: 11,
                                                 cursor: "pointer",
                                                 maxWidth: 160,
                                               }}
@@ -3727,7 +3727,7 @@ function ImportModal({
                                               ))}
                                             </select>
                                             {pickHint && (
-                                              <span style={{ fontFamily: FONT_MONO, fontSize: 9, color: T.textFaint }}>
+                                              <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint }}>
                                                 {pickHint}
                                               </span>
                                             )}
@@ -3758,7 +3758,7 @@ function ImportModal({
                                   borderRadius: 4,
                                   padding: "8px 14px",
                                   fontFamily: FONT_MONO,
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   letterSpacing: "0.1em",
                                   textTransform: "uppercase",
                                   fontWeight: 700,
@@ -3778,7 +3778,7 @@ function ImportModal({
                                   borderRadius: 4,
                                   padding: "8px 14px",
                                   fontFamily: FONT_MONO,
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   letterSpacing: "0.1em",
                                   textTransform: "uppercase",
                                   cursor: approvingFidBond ? "default" : "pointer",
@@ -3809,7 +3809,7 @@ function ImportModal({
                               padding: "10px 14px",
                               color: T.textDim,
                               fontFamily: FONT_MONO,
-                              fontSize: 10,
+                              fontSize: 11,
                               letterSpacing: "0.15em",
                               textTransform: "uppercase",
                             }}
@@ -3821,7 +3821,7 @@ function ImportModal({
                                 background: T.border,
                                 color: T.textDim,
                                 fontFamily: FONT_MONO,
-                                fontSize: 9,
+                                fontSize: 11,
                                 fontWeight: 700,
                                 padding: "1px 6px",
                                 borderRadius: 8,
@@ -3854,7 +3854,7 @@ function ImportModal({
                                         style={{
                                           textAlign: h === "Amount" ? "right" : "left",
                                           fontFamily: FONT_MONO,
-                                          fontSize: 9,
+                                          fontSize: 11,
                                           letterSpacing: "0.1em",
                                           textTransform: "uppercase",
                                           color: T.textFaint,
@@ -3887,7 +3887,7 @@ function ImportModal({
                                         <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, textAlign: "right", padding: "4px 8px" }}>
                                           {valuesHidden ? "•••" : u.amount != null ? fmtMoney(u.amount, "USD") : "—"}
                                         </td>
-                                        <td style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, padding: "4px 8px" }}>
+                                        <td style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, padding: "4px 8px" }}>
                                           {u.reason}
                                           {related && <div style={{color:T.gold,marginTop:5}}>
                                             Saved {related.ticker} {related.side} · {related.date} · {valuesHidden ? "••••" :
@@ -3909,7 +3909,7 @@ function ImportModal({
                                               borderRadius: 4,
                                               padding: "4px 8px",
                                               fontFamily: FONT_MONO,
-                                              fontSize: 9,
+                                              fontSize: 11,
                                               letterSpacing: "0.1em",
                                               textTransform: "uppercase",
                                               cursor: inFlight ? "default" : "pointer",
@@ -3924,10 +3924,10 @@ function ImportModal({
                                       {expanded && (
                                         <tr style={{ borderTop: `1px solid ${T.border}` }}>
                                           <td colSpan={5} style={{ padding: "8px", background: T.cardElev }}>
-                                            <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textDim, lineHeight: 1.5, marginBottom: 8 }}>
+                                            <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textDim, lineHeight: 1.5, marginBottom: 8 }}>
                                               {u.reason}
                                             </div>
-                                            <div style={{ fontFamily: FONT_MONO, fontSize: 9, color: T.textFaint }}>
+                                            <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint }}>
                                               {u.rawFields ? (
                                                 Object.entries(u.rawFields).map(([k, v]) => (
                                                   <div key={k}>
@@ -3970,7 +3970,7 @@ function ImportModal({
                             borderRadius: 4,
                           }}
                         >
-                          <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textDim }}>
+                          <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textDim }}>
                             {dismissedUnmapped.length} dismissed row
                             {dismissedUnmapped.length === 1 ? "" : "s"} hidden from future syncs
                           </span>
@@ -3984,7 +3984,7 @@ function ImportModal({
                               borderRadius: 4,
                               padding: "4px 8px",
                               fontFamily: FONT_MONO,
-                              fontSize: 9,
+                              fontSize: 11,
                               letterSpacing: "0.1em",
                               textTransform: "uppercase",
                               cursor: restoringDismissed ? "default" : "pointer",
@@ -4178,7 +4178,7 @@ function ImportModal({
                           padding: "4px 10px",
                           cursor: "pointer",
                           fontFamily: FONT_MONO,
-                          fontSize: 10,
+                          fontSize: 11,
                           letterSpacing: "0.12em",
                           textTransform: "uppercase",
                           borderRadius: 4,
@@ -4220,7 +4220,7 @@ function ImportModal({
                           textAlign: "center",
                         }}
                       >
-                        <input
+                        <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                           type="checkbox"
                           checked={allChecked}
                           onChange={() => {
@@ -4231,7 +4231,7 @@ function ImportModal({
                             }
                           }}
                           style={{ accentColor: T.gold, cursor: "pointer" }}
-                        />
+                        /></label>
                       </th>
                       {["#", "date", "side", "ticker", "qty", "price", "class", ""].map((h) => (
                         <th
@@ -4243,7 +4243,7 @@ function ImportModal({
                             fontWeight: 400,
                             letterSpacing: "0.1em",
                             textTransform: "uppercase",
-                            fontSize: 10,
+                            fontSize: 11,
                             borderBottom: `1px solid ${T.border}`,
                             position: "sticky",
                             top: 0,
@@ -4272,7 +4272,7 @@ function ImportModal({
                           color: T.text,
                           padding: "3px 4px",
                           fontFamily: FONT_MONO,
-                          fontSize: 10,
+                          fontSize: 11,
                           outline: "none",
                         };
                         const onKey = (e) => {
@@ -4288,7 +4288,7 @@ function ImportModal({
                             }}
                           >
                             <td style={{ ...cellS, textAlign: "center" }}>
-                              <input
+                              <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                                 type="checkbox"
                                 checked={isChecked}
                                 onChange={() =>
@@ -4301,9 +4301,9 @@ function ImportModal({
                                 }
                                 onClick={(e) => e.stopPropagation()}
                                 style={{ accentColor: T.gold, cursor: "pointer" }}
-                              />
+                              /></label>
                             </td>
-                            <td style={{ ...cellS, color: T.textFaint, fontSize: 10 }}>{idx + 1}</td>
+                            <td style={{ ...cellS, color: T.textFaint, fontSize: 11 }}>{idx + 1}</td>
                             <td style={cellS}>
                               <input
                                 type="date"
@@ -4422,7 +4422,7 @@ function ImportModal({
                           }}
                         >
                           <td style={{ padding: "6px 8px", textAlign: "center" }}>
-                            <input
+                            <label className="check-hit" onClick={(e) => e.stopPropagation()}><input
                               type="checkbox"
                               checked={isChecked}
                               onChange={() =>
@@ -4435,7 +4435,7 @@ function ImportModal({
                               }
                               onClick={(e) => e.stopPropagation()}
                               style={{ accentColor: T.gold, cursor: "pointer" }}
-                            />
+                            /></label>
                           </td>
                           <td style={{ padding: "6px 10px", color: T.textFaint }}>
                             {idx + 1}
@@ -4477,7 +4477,7 @@ function ImportModal({
                                   color: T.gold,
                                   padding: "2px 4px",
                                   fontFamily: FONT_MONO,
-                                  fontSize: 10,
+                                  fontSize: 11,
                                   cursor: "pointer",
                                   maxWidth: 130,
                                 }}
@@ -4495,7 +4495,7 @@ function ImportModal({
                               "—"
                             )}
                           </td>
-                          <td style={{ padding: "6px 10px", color: T.red, fontSize: 10 }}>
+                          <td style={{ padding: "6px 10px", color: T.red, fontSize: 11 }}>
                             {!r.ok && !r.needsAssetClass && !r.needsTicker && r.errors.join("; ")}
                             {r.needsAssetClass && (
                               <span style={{ color: T.gold }}>pick class</span>
@@ -4556,7 +4556,7 @@ function ImportModal({
                               : T.textDim,
                             padding: "10px 12px",
                             fontFamily: FONT_MONO,
-                            fontSize: 10,
+                            fontSize: 11,
                             letterSpacing: "0.1em",
                             textTransform: "uppercase",
                             cursor: "pointer",
@@ -4665,7 +4665,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
 
   const thStyle = {
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.10em",
     textTransform: "uppercase",
     fontWeight: 500,
@@ -4702,7 +4702,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
           cursor: "pointer",
           color: T.textDim,
           fontFamily: FONT_MONO,
-          fontSize: 10,
+          fontSize: 11,
           letterSpacing: "0.15em",
           textTransform: "uppercase",
         }}
@@ -4721,7 +4721,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
             background: T.border,
             color: T.textDim,
             fontFamily: FONT_MONO,
-            fontSize: 9,
+            fontSize: 11,
             fontWeight: 700,
             padding: "1px 6px",
             borderRadius: 8,
@@ -4748,7 +4748,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
               { kind: "other", label: "Other" },
             ].filter(({ kind }) => totalByKind[kind] > 0).map(({ kind, label }) => (
               <div key={kind} style={{ minWidth: 0, fontFamily: FONT_MONO }}>
-                <div style={{ fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textDim, marginBottom: 5 }}>
+                <div style={{ fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textDim, marginBottom: 5 }}>
                   {label}
                 </div>
                 <div style={{ fontSize: 13, color: kind === "tax" ? T.red : T.text, lineHeight: 1.4, overflowWrap: "anywhere" }}>
@@ -4795,7 +4795,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
                                 borderRadius: 3,
                                 color: "#fff",
                                 fontFamily: FONT_MONO,
-                                fontSize: 10,
+                                fontSize: 11,
                                 padding: "3px 8px",
                                 cursor: saving ? "not-allowed" : "pointer",
                                 letterSpacing: "0.1em",
@@ -4812,7 +4812,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
                                 borderRadius: 3,
                                 color: T.textDim,
                                 fontFamily: FONT_MONO,
-                                fontSize: 10,
+                                fontSize: 11,
                                 padding: "3px 8px",
                                 cursor: "pointer",
                               }}
@@ -5637,7 +5637,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
               cursor: "pointer",
               color: pendingSplits.length > 0 ? T.gold : T.textDim,
               fontFamily: FONT_MONO,
-              fontSize: 10,
+              fontSize: 11,
               letterSpacing: "0.15em",
               textTransform: "uppercase",
             }}
@@ -5657,7 +5657,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                   background: T.gold,
                   color: "#0b0d10",
                   fontFamily: FONT_MONO,
-                  fontSize: 9,
+                  fontSize: 11,
                   fontWeight: 700,
                   padding: "1px 6px",
                   borderRadius: 8,
@@ -5682,7 +5682,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
               <div
                 style={{
                   fontFamily: FONT_MONO,
-                  fontSize: 9,
+                  fontSize: 11,
                   letterSpacing: "0.15em",
                   textTransform: "uppercase",
                   color: T.textFaint,
@@ -5729,7 +5729,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                     );
                     const thStyle = {
                       fontFamily: FONT_MONO,
-                      fontSize: 9,
+                      fontSize: 11,
                       letterSpacing: "0.1em",
                       textTransform: "uppercase",
                       color: T.textFaint,
@@ -5782,7 +5782,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                           <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textDim }}>
                             {sp.date}
                           </span>
-                          <span style={{ marginLeft: "auto", fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint }}>
+                          <span style={{ marginLeft: "auto", fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint }}>
                             {affected.length} tx affected
                           </span>
                         </div>
@@ -5836,7 +5836,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                               color: "#0b0d10",
                               padding: "7px 12px",
                               fontFamily: FONT_MONO,
-                              fontSize: 10,
+                              fontSize: 11,
                               letterSpacing: "0.15em",
                               textTransform: "uppercase",
                               cursor: anyInFlight ? "not-allowed" : "pointer",
@@ -5863,7 +5863,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                               color: anyInFlight ? T.textFaint : T.textDim,
                               padding: "7px 12px",
                               fontFamily: FONT_MONO,
-                              fontSize: 10,
+                              fontSize: 11,
                               letterSpacing: "0.15em",
                               textTransform: "uppercase",
                               cursor: anyInFlight ? "not-allowed" : "pointer",
@@ -5905,7 +5905,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                       cursor: "pointer",
                       color: T.textDim,
                       fontFamily: FONT_MONO,
-                      fontSize: 9,
+                      fontSize: 11,
                       letterSpacing: "0.15em",
                       textTransform: "uppercase",
                     }}
@@ -5956,7 +5956,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                             <span
                               style={{
                                 fontFamily: FONT_MONO,
-                                fontSize: 10,
+                                fontSize: 11,
                                 color: isReverse ? T.red : T.green,
                                 letterSpacing: "0.08em",
                                 textTransform: "uppercase",
@@ -5964,13 +5964,13 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                             >
                               {factorLabel}
                             </span>
-                            <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint }}>
+                            <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint }}>
                               {ev.date}
                             </span>
                             <span
                               style={{
                                 fontFamily: FONT_MONO,
-                                fontSize: 9,
+                                fontSize: 11,
                                 letterSpacing: "0.1em",
                                 textTransform: "uppercase",
                                 color: isApplied ? T.green : T.textFaint,
@@ -5986,7 +5986,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                               style={{
                                 marginLeft: "auto",
                                 fontFamily: FONT_MONO,
-                                fontSize: 9,
+                                fontSize: 11,
                                 color: T.textFaint,
                               }}
                             >
@@ -6048,7 +6048,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
             cursor: "pointer",
             color: T.textDim,
             fontFamily: FONT_MONO,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: "0.15em",
             textTransform: "uppercase",
           }}
@@ -6067,7 +6067,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
               background: T.border,
               color: T.textDim,
               fontFamily: FONT_MONO,
-              fontSize: 9,
+              fontSize: 11,
               fontWeight: 700,
               padding: "1px 6px",
               borderRadius: 8,

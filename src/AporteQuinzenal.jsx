@@ -367,7 +367,7 @@ function ScrollHintTable({ children, style, leftFadeOffset = 0, fadeBg = T.card 
             display: "flex",
             alignItems: "center",
             fontFamily: FONT_MONO,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: "0.1em",
             textTransform: "uppercase",
             color: T.textDim,
@@ -503,7 +503,7 @@ function MonthlyFixedRow({ value, prevMonthValue, valuesHidden, onSave }) {
         )}
       </div>
       {editing && prevMonthValue != null && (
-        <div style={{ fontFamily: FONT_BODY, fontSize: 10, color: T.textFaint, textAlign: "right", marginTop: 4 }}>
+        <div style={{ fontFamily: FONT_BODY, fontSize: 11, color: T.textFaint, textAlign: "right", marginTop: 4 }}>
           Last month: {fmtUSD(prevMonthValue, valuesHidden)}
         </div>
       )}
@@ -1054,7 +1054,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
                     <div
                       style={{
                         fontFamily: FONT_MONO,
-                        fontSize: 10,
+                        fontSize: 11,
                         color: T.gold,
                         letterSpacing: "0.12em",
                         textTransform: "uppercase",
@@ -1127,7 +1127,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
                       </div>
                       {rolledUp && (
                         <div
-                          style={{ fontFamily: FONT_BODY, fontSize: 10, color: T.gold, marginTop: 3 }}
+                          style={{ fontFamily: FONT_BODY, fontSize: 11, color: T.gold, marginTop: 3 }}
                         >
                           +{fmtUSD(rollover.half1Deficit, valuesHidden)} rollover<InfoHelp title="Contribution rollover">Rolled over from the first-half deficit.</InfoHelp>
                         </div>
@@ -1151,7 +1151,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
                           <div style={{ fontFamily: FONT_MONO, fontSize: 13, color: T.text }}>
                             {fmtUSD(invested, valuesHidden)}
                           </div>
-                          <div style={{ fontFamily: FONT_BODY, fontSize: 10, color: T.textFaint, marginTop: 3 }}>
+                          <div style={{ fontFamily: FONT_BODY, fontSize: 11, color: T.textFaint, marginTop: 3 }}>
                             from Transactions
                           </div>
                         </div>
@@ -1431,7 +1431,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
                           style={{
                             textAlign: c.align,
                             fontFamily: FONT_MONO,
-                            fontSize: 10,
+                            fontSize: 11,
                             letterSpacing: "0.1em",
                             textTransform: "uppercase",
                             color: T.textFaint,

@@ -4,7 +4,6 @@ As entregas estão no [histórico de versões](CHANGELOG.md). O [contexto técni
 
 ## Auditoria de 26/12/2026
 
-- Textos de 8 e 10 px e alvos de toque pequenos. Fontes hospedadas no app.
 - Calendário de renda projetada para 12 meses.
 - Aprovação automática dos dividendos da Fidelity que batem com o esperado.
 - Dividir `App.jsx` e `Transactions.jsx` e reunir as cores aos poucos, junto com outras mudanças.

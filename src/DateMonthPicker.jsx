@@ -217,7 +217,7 @@ function linkBtn(color, FONT_MONO) {
     border: "none",
     color,
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.15em",
     textTransform: "uppercase",
     cursor: "pointer",

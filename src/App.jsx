@@ -17,6 +17,7 @@ import { useSession, matchingLegacyCopy } from "./lib/useSession.js";
 import { usePositionSave } from "./lib/usePositionSave.js";
 import { useHistoricalFx } from "./lib/useHistoricalFx.js";
 import { valuationCoverage, MobileNav, SaveWarning } from "./PortfolioControls.jsx";
+import "./fonts.css";
 import "./portfolio.css";
 const TransactionsView = lazy(() => import("./Transactions.jsx"));
 const PlanningView = lazy(() => import("./Planning.jsx"));
@@ -33,7 +34,6 @@ const AporteQuinzenalView = lazy(() => import("./AporteQuinzenal.jsx"));
 const DividendsView = lazy(() => import("./Dividends.jsx"));
 const EventsView = lazy(() => import("./Events.jsx"));
 
-const FONT_IMPORT = `@import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700;9..144,800&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');`;
 
 const T = {
   bg: "#0b0d10",
@@ -849,7 +849,7 @@ function ScrollHintTable({ children, style, leftFadeOffset = 0, fadeBg = T.card 
             display: "flex",
             alignItems: "center",
             fontFamily: FONT_MONO,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: "0.1em",
             textTransform: "uppercase",
             color: T.textDim,
@@ -1141,7 +1141,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
                           textAlign: "left",
                           padding: "8px 12px",
                           borderBottom: `1px solid ${TM.border}`,
-                          fontSize: 10,
+                          fontSize: 11,
                           letterSpacing: "0.12em",
                           textTransform: "uppercase",
                           color: TM.textFaint,
@@ -1184,7 +1184,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
                               color: ac.text,
                               padding: "2px 7px",
                               borderRadius: 3,
-                              fontSize: 10,
+                              fontSize: 11,
                               letterSpacing: "0.06em",
                               whiteSpace: "nowrap",
                             }}
@@ -2936,7 +2936,6 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   </main>;
   return (
     <>
-      <style>{FONT_IMPORT}</style>
       <style>{`
         * { box-sizing: border-box; }
         input::placeholder { color: ${T.textFaint}; }
@@ -3104,7 +3103,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                         <div
                           style={{
                             fontFamily: FONT_MONO,
-                            fontSize: 10,
+                            fontSize: 11,
                             letterSpacing: "0.2em",
                             color: T.gold,
                             textTransform: "uppercase",
@@ -3283,7 +3282,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                                         <span
                                           style={{
                                             fontFamily: FONT_MONO,
-                                            fontSize: 8,
+                                            fontSize: 11,
                                             letterSpacing: "0.12em",
                                             textTransform: "uppercase",
                                             color: T.textFaint,
@@ -3525,7 +3524,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             <div
               style={{
                 fontFamily: FONT_MONO,
-                fontSize: 10,
+                fontSize: 11,
                 letterSpacing: "0.2em",
                 color: T.gold,
                 textTransform: "uppercase",
@@ -3760,7 +3759,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             <div
               style={{
                 fontFamily: FONT_MONO,
-                fontSize: 10,
+                fontSize: 11,
                 letterSpacing: "0.18em",
                 color: T.textDim,
                 textTransform: "uppercase",
@@ -3847,7 +3846,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                       <div
                         style={{
                           fontFamily: FONT_MONO,
-                          fontSize: 10,
+                          fontSize: 11,
                           letterSpacing: "0.18em",
                           color: T.textDim,
                           textTransform: "uppercase",
@@ -4107,7 +4106,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 <div
                   style={{
                     fontFamily: FONT_MONO,
-                    fontSize: 10,
+                    fontSize: 11,
                     letterSpacing: "0.18em",
                     textTransform: "uppercase",
                     color: T.textDim,
@@ -4371,7 +4370,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     <div style={{ marginBottom: 12 }}>
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
                         <label htmlFor="standard-purchase-budget" style={{
-                          fontSize: 10, letterSpacing: "0.18em", textTransform: "uppercase",
+                          fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase",
                           color: T.textDim, fontFamily: FONT_MONO,
                         }}>
                           Purchase budget <span style={{ color: T.textFaint }}>(optional)</span>
@@ -4556,7 +4555,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                                 color: active ? T.bg : T.textDim,
                                 border: `1px solid ${active ? T.gold : T.border}`,
                                 padding: "6px 8px",
-                                fontSize: 10,
+                                fontSize: 11,
                                 fontWeight: 600,
                                 letterSpacing: "0.1em",
                                 borderRadius: 2,
@@ -4920,7 +4919,7 @@ function Input({ style, onEnter, ...props }) {
 function HoldingLots({ lots, uncertain, valuesHidden }) {
   if (!uncertain && lots.length === 0) return null;
   return <div style={{ borderTop: `1px solid ${T.border}`, paddingTop: 10, marginTop: 10 }}>
-    <div style={{ fontFamily: FONT_MONO, color: T.textDim, fontSize: 10, marginBottom: 6 }}>Lots{!uncertain && ` · ${lots.length}`}</div>
+    <div style={{ fontFamily: FONT_MONO, color: T.textDim, fontSize: 11, marginBottom: 6 }}>Lots{!uncertain && ` · ${lots.length}`}</div>
     {uncertain ? <div style={{ fontFamily: FONT_MONO, color: T.gold, fontSize: 11 }}>Lots unavailable <InfoHelp title="Lot history">Review lot links in Transactions to identify the remaining purchase lots.</InfoHelp></div> : <TaxLotList lots={lots} valuesHidden={valuesHidden} />}
   </div>;
 }
@@ -5018,7 +5017,7 @@ function HoldingRow({
             </button>
           </div>
           {holding.market === "B3" && (
-            <span style={{ fontSize: 8, fontWeight: 600, letterSpacing: "0.1em", color: "#7898a9", background: "rgba(120,152,169,0.12)", border: "1px solid rgba(120,152,169,0.4)", padding: "1px 4px", borderRadius: 1, flexShrink: 0 }}>
+            <span style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.1em", color: "#7898a9", background: "rgba(120,152,169,0.12)", border: "1px solid rgba(120,152,169,0.4)", padding: "1px 4px", borderRadius: 1, flexShrink: 0 }}>
               B3
             </span>
           )}
@@ -5038,7 +5037,7 @@ function HoldingRow({
         </div>
         <div style={{ display: "flex", alignItems: "baseline", gap: 8, flexShrink: 0 }}>
           {dayChangePct != null && (
-            <span style={{ fontSize: 10, fontFamily: FONT_MONO, color: dayColor, letterSpacing: "0.04em" }}>
+            <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: dayColor, letterSpacing: "0.04em" }}>
               {dayChangePct > 0 ? "+" : ""}
               {dayChangePct.toFixed(2)}%
             </span>
@@ -5067,7 +5066,7 @@ function HoldingRow({
             </span>
           )}
           {holding.error && (
-            <span style={{ fontSize: 10, color: T.red, fontFamily: FONT_MONO, display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
+            <span style={{ fontSize: 11, color: T.red, fontFamily: FONT_MONO, display: "flex", alignItems: "center", gap: 3, flexShrink: 0 }}>
               <AlertCircle size={9} />{valuesHidden ? "Quote unavailable" : holding.error}
             </span>
           )}
@@ -5082,7 +5081,7 @@ function HoldingRow({
                 border: `1px solid ${T.border}`,
                 color: T.text,
                 padding: "3px 6px",
-                fontSize: 10,
+                fontSize: 11,
                 fontFamily: FONT_MONO,
                 borderRadius: 2,
               }}
@@ -5183,7 +5182,7 @@ function HoldingRow({
               type="button"
               onClick={() => { onRefresh(); setDriftOpen(false); }}
               disabled={busy}
-              style={{ width: "100%", background: "transparent", border: `1px solid ${T.border}`, color: busy ? T.textFaint : T.textDim, padding: "5px 8px", fontSize: 10, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", borderRadius: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}
+              style={{ width: "100%", background: "transparent", border: `1px solid ${T.border}`, color: busy ? T.textFaint : T.textDim, padding: "5px 8px", fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", borderRadius: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}
             >
               <RefreshCw size={10} className={busy ? "spin" : ""} />
               Refresh price
@@ -5200,14 +5199,14 @@ function HoldingRow({
             value={editingClassValue}
             onChange={(e) => onChangeEditClassValue(e.target.value)}
             autoFocus
-            style={{ background: T.cardElev, border: `1px solid ${T.gold}`, color: T.text, padding: "3px 6px", fontSize: 10, fontFamily: FONT_MONO, borderRadius: 1, minWidth: 0, flex: 1, maxWidth: 200 }}
+            style={{ background: T.cardElev, border: `1px solid ${T.gold}`, color: T.text, padding: "3px 6px", fontSize: 11, fontFamily: FONT_MONO, borderRadius: 1, minWidth: 0, flex: 1, maxWidth: 200 }}
           >
             {ASSET_CLASS_OPTIONS.map((c) => (
               <option key={c} value={c}>{c}</option>
             ))}
           </select>
-          <button type="button" onClick={onSaveClass} style={{ background: T.gold, color: T.bg, border: "none", padding: "3px 8px", fontSize: 10, borderRadius: 1, fontWeight: 600 }}>Save</button>
-          <button type="button" onClick={onCancelEditClass} style={{ background: "transparent", border: `1px solid ${T.border}`, color: T.textDim, padding: "3px 8px", fontSize: 10, borderRadius: 1 }}>Cancel</button>
+          <button type="button" onClick={onSaveClass} style={{ background: T.gold, color: T.bg, border: "none", padding: "3px 8px", fontSize: 11, borderRadius: 1, fontWeight: 600 }}>Save</button>
+          <button type="button" onClick={onCancelEditClass} style={{ background: "transparent", border: `1px solid ${T.border}`, color: T.textDim, padding: "3px 8px", fontSize: 11, borderRadius: 1 }}>Cancel</button>
         </div>
       )}
 
@@ -5417,7 +5416,6 @@ function LoginGate({ onGoogleAuth, onPasswordAuth }) {
 
   return (
     <>
-      <style>{FONT_IMPORT}</style>
       <style>{`
         * { box-sizing: border-box; }
         input::placeholder { color: ${T.textFaint}; }
@@ -5442,7 +5440,7 @@ function LoginGate({ onGoogleAuth, onPasswordAuth }) {
           <div
             style={{
               fontFamily: FONT_MONO,
-              fontSize: 10,
+              fontSize: 11,
               letterSpacing: "0.2em",
               color: T.gold,
               textTransform: "uppercase",
@@ -5537,7 +5535,7 @@ function LoginGate({ onGoogleAuth, onPasswordAuth }) {
               <div style={{ marginTop: 14, paddingTop: 14, borderTop: `1px solid ${T.borderSoft}` }}>
                 <div
                   style={{
-                    fontSize: 10,
+                    fontSize: 11,
                     color: T.textFaint,
                     fontFamily: FONT_MONO,
                     letterSpacing: "0.12em",
@@ -5609,7 +5607,7 @@ function LoginGate({ onGoogleAuth, onPasswordAuth }) {
                     background: "transparent",
                     border: "none",
                     color: T.textFaint,
-                    fontSize: 10,
+                    fontSize: 11,
                     fontFamily: FONT_MONO,
                     letterSpacing: "0.1em",
                     textTransform: "uppercase",
@@ -5677,7 +5675,7 @@ function SectionLabel({ label, count, of, icon, collapsible, collapsed, onToggle
       <div
         style={{
           fontFamily: FONT_MONO,
-          fontSize: 10,
+          fontSize: 11,
           color: T.textFaint,
           flex: 1,
         }}
@@ -5744,7 +5742,7 @@ function ModeButton({ active, onClick, label }) {
         border: `1px solid ${active ? T.gold : T.border}`,
         color: active ? T.bg : T.textDim,
         padding: "7px 10px",
-        fontSize: 10,
+        fontSize: 11,
         fontFamily: FONT_MONO,
         letterSpacing: "0.1em",
         textTransform: "uppercase",
@@ -5911,7 +5909,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
           {hasCostRef && bondGainLossPct != null && (
             <span
               title={`Market value vs cost${!valuesHidden && costBasis != null ? ` (cost ${fmtMoney(costBasis)})` : ""}`}
-              style={{ fontSize: 10, fontFamily: FONT_MONO, color: bondGainLossColor, letterSpacing: "0.04em" }}
+              style={{ fontSize: 11, fontFamily: FONT_MONO, color: bondGainLossColor, letterSpacing: "0.04em" }}
             >
               {bondGainLossPct > 0 ? "+" : ""}{bondGainLossPct.toFixed(2)}%
             </span>
@@ -5999,14 +5997,14 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
                   value={draftPopupClass}
                   onChange={(e) => setDraftPopupClass(e.target.value)}
                   autoFocus
-                  style={{ background: T.bg, border: `1px solid ${T.gold}`, color: T.text, padding: "3px 6px", fontSize: 10, fontFamily: FONT_MONO, borderRadius: 1, flex: 1, minWidth: 0 }}
+                  style={{ background: T.bg, border: `1px solid ${T.gold}`, color: T.text, padding: "3px 6px", fontSize: 11, fontFamily: FONT_MONO, borderRadius: 1, flex: 1, minWidth: 0 }}
                 >
                   {ASSET_CLASS_OPTIONS.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
-                <button type="button" onClick={() => { onUpdate({ assetClass: draftPopupClass, assetClassOverride: draftPopupClass || null }); setEditingPopupClass(false); }} style={{ background: T.gold, color: T.bg, border: "none", padding: "3px 8px", fontSize: 10, borderRadius: 1, fontWeight: 600 }}>Save</button>
-                <button type="button" onClick={() => setEditingPopupClass(false)} style={{ background: "transparent", border: `1px solid ${T.border}`, color: T.textDim, padding: "3px 8px", fontSize: 10, borderRadius: 1 }}>✕</button>
+                <button type="button" onClick={() => { onUpdate({ assetClass: draftPopupClass, assetClassOverride: draftPopupClass || null }); setEditingPopupClass(false); }} style={{ background: T.gold, color: T.bg, border: "none", padding: "3px 8px", fontSize: 11, borderRadius: 1, fontWeight: 600 }}>Save</button>
+                <button type="button" onClick={() => setEditingPopupClass(false)} style={{ background: "transparent", border: `1px solid ${T.border}`, color: T.textDim, padding: "3px 8px", fontSize: 11, borderRadius: 1 }}>✕</button>
               </div>
             ) : (
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -6037,7 +6035,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
                 type="button"
                 onClick={() => { onRefresh(); setDriftOpen(false); }}
                 disabled={busy}
-                style={{ width: "100%", background: "transparent", border: `1px solid ${T.border}`, color: busy ? T.textFaint : T.textDim, padding: "5px 8px", fontSize: 10, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", borderRadius: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}
+                style={{ width: "100%", background: "transparent", border: `1px solid ${T.border}`, color: busy ? T.textFaint : T.textDim, padding: "5px 8px", fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.08em", textTransform: "uppercase", borderRadius: 2, display: "flex", alignItems: "center", justifyContent: "center", gap: 5 }}
               >
                 <RefreshCw size={10} className={busy ? "spin" : ""} />
                 Refresh price
@@ -6048,7 +6046,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
             <div style={{ borderTop: `1px solid ${T.border}`, marginTop: 6, paddingTop: 6 }}>
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span style={{ fontSize: 11, fontFamily: FONT_MONO, letterSpacing: "0.1em", textTransform: "uppercase", color: T.textFaint }}>Last Synced (SimpleFin)</span>
-                <span style={{ fontSize: 10, fontFamily: FONT_MONO, color: T.textDim }}>{simplefinSyncedAsOf}</span>
+                <span style={{ fontSize: 11, fontFamily: FONT_MONO, color: T.textDim }}>{simplefinSyncedAsOf}</span>
               </div>
             </div>
           )}
@@ -6098,7 +6096,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
                           color: active ? T.bg : T.textDim,
                           border: `1px solid ${active ? T.gold : T.border}`,
                           padding: "5px 8px",
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: 600,
                           letterSpacing: "0.1em",
                           borderRadius: 2,
@@ -6342,7 +6340,7 @@ function DonutChart({ slices, centerLabel, centerValue, valuesHidden, size = 140
           <div
             style={{
               fontFamily: FONT_MONO,
-              fontSize: Math.round(size * 0.057),
+              fontSize: Math.max(11, Math.round(size * 0.057)),
               letterSpacing: "0.18em",
               color: T.textDim,
               textTransform: "uppercase",
@@ -6525,7 +6523,7 @@ function ChartLegend({ colorMap, targetSlices, actualSlices, dayChangeMap, legen
                 ? `${drift > 0 ? "+" : ""}${drift.toFixed(2)}`
                 : "—"}
             </div>
-            <div style={{ textAlign: "right", color: dayColor, minWidth: colMin + 8, fontSize: 10 }}>
+            <div style={{ textAlign: "right", color: dayColor, minWidth: colMin + 8, fontSize: 11 }}>
               {day != null ? `${day > 0 ? "+" : ""}${day.toFixed(2)}%` : "—"}
             </div>
           </div>
