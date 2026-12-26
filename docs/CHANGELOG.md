@@ -2,6 +2,13 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.36.0 · 26 de dezembro de 2026
+
+- Holdings mostra a variação do dia em dólares e em porcentagem abaixo do total. O ícone de informação explica o que entra na conta.
+- As porcentagens do dia usam o fechamento anterior como base e têm sempre o mesmo sinal do valor em dólares.
+- O Delta fica vermelho acima da meta e verde abaixo, na tabela de alocação e nas posições.
+- Os gráficos de barras de Dividends e Contributions ocupam o espaço que ficava vazio embaixo.
+
 ## v1.35.6 · 26 de dezembro de 2026
 
 - Inclui os dividendos do STOR de 2021 e 2022, que saiu da bolsa, e as datas de pagamento que faltavam para URNM e PROSY.

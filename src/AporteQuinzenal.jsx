@@ -1345,7 +1345,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart
                   data={chartData}
-                  margin={{ top: 8, right: 4, left: 0, bottom: 50 }}
+                  margin={{ top: 8, right: 4, left: 0, bottom: 0 }}
                 >
                   <CartesianGrid strokeDasharray="3 3" stroke={T.border} vertical={false} />
                   <XAxis

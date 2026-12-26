@@ -2122,7 +2122,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height={240}>
-                    <BarChart data={chartData} margin={{ top: 8, right: 4, left: 0, bottom: 50 }} accessibilityLayer>
+                    <BarChart data={chartData} margin={{ top: 8, right: 4, left: 0, bottom: 0 }} accessibilityLayer>
                       <CartesianGrid strokeDasharray="3 3" stroke={T.border} vertical={false} />
                       <XAxis
                         dataKey="label"

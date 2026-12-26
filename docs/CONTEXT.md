@@ -1,5 +1,15 @@
 # CONTEXT.md — aa-findocs
 
+## v1.36.0 · Variação do dia e cores do Delta
+
+- `dayChange` em `src/lib/holdingsAllocation.js` é a única fonte da variação do dia: total,
+  classes e posições agrupadas. A base é o valor no fechamento anterior. A média
+  ponderada pelo valor atual, usada antes, podia ter sinal contrário ao dos dólares.
+- `driftColor` em `App.jsx` colore o Delta pelo sinal. Não voltar ao ranking dos 10
+  maiores e menores: com até 10 linhas tudo ficava vermelho.
+- Decisões do usuário: manter a ordem atual da tela Holdings, com a lista fechada
+  abaixo dos gráficos, e não criar o ícone PNG para a Tela de Início.
+
 ## v1.35.6 · Pagamentos públicos conhecidos
 
 `lib/dividend-known-payments.js` completa o que as fontes automáticas não
