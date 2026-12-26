@@ -21,7 +21,7 @@ export function GrowthTooltip({ active, payload, valuesHidden, groupBy, theme, f
   const rateColor = (value) => value == null || !Number.isFinite(value) ? theme.textDim
     : value > 0 ? theme.green : value < 0 ? theme.red : "#ffffff";
   return (
-    <div style={{ background: theme.cardElev, border: `1px solid ${theme.border}`, borderRadius: 4,
+    <div className="inset" style={{ background: theme.cardElev, border: `1px solid ${theme.border}`, borderRadius: 4,
       padding: "8px 12px", fontFamily: font, fontSize: 11, color: theme.text }}>
       <div style={{ color: theme.textDim, marginBottom: 4 }}>{row.label}</div>
       <div style={{ color: theme.gold }}>{valuesHidden ? "$ ****" : new Intl.NumberFormat("en-US", {
@@ -51,7 +51,7 @@ export default function AccumulatedInvestmentCard({ transactions, usdBrlRate, va
     color: T.textDim, fontFamily: fontMono, fontSize: 11, padding: "5px 12px", cursor: "pointer" };
   const xInterval = rows.length > 12 ? Math.ceil(rows.length / 10) - 1 : 0;
   return (
-    <section style={{ ...cardStyle, marginTop: 16, marginBottom: 0 }}>
+    <section className="surface" style={{ ...cardStyle, marginTop: 16, marginBottom: 0 }}>
       <div style={goldAccent} />
       <CardToggle label="Accumulated Investment" help="Cumulative contributions since inception. DELL stock vesting is excluded; filters select the visible periods without resetting the accumulated balance."
         open={open} onToggle={() => setOpen((value) => !value)} />

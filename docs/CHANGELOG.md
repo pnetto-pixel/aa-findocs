@@ -2,6 +2,12 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.39.0 · 26 de dezembro de 2026
+
+- No celular, o visual arredondado de Holdings chega a Performance, Dividends, Transactions, Contributions, Events e Planning.
+- As janelas de filtro e de informação ficam em vidro translúcido. Alertas, Sync & Import e as outras janelas grandes ficam arredondadas, com fundo sólido.
+- Todos os textos e controles continuam no mesmo lugar. O desktop não mudou.
+
 ## v1.38.0 · 26 de dezembro de 2026
 
 - No celular, os cards, botões, campos e o detalhe do ativo em Holdings têm cantos arredondados e um fundo que combina com as barras de vidro.

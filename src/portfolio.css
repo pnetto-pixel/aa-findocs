@@ -231,16 +231,27 @@
 @media(prefers-reduced-transparency:reduce) {
   .glass {background:#1f232b;-webkit-backdrop-filter:none;backdrop-filter:none}
 }
-/* Holdings on phones: rounded surfaces. The components set these inline for desktop. */
+/* Rounded surfaces on phones. The components set these inline for desktop. */
 @media(max-width:820px) {
-  .holdings :is(.surface,.surface-head,.backup-heading) {
+  .surface,.surface-head,.backup-heading,.panel {
     border-color:rgb(255 255 255 / .08)!important;border-radius:24px!important;
     background:linear-gradient(170deg,#1b1f27,#14171d min(60%,220px))!important
   }
-  .holdings :is(.surface-head,.backup-heading)[aria-expanded=true] {border-radius:24px 24px 0 0!important;border-bottom-color:transparent!important}
-  .holdings :is(.surface-body,.backup-body) {margin-top:-1px!important;border-color:rgb(255 255 255 / .08)!important;border-top:0!important;border-radius:0 0 24px 24px!important;background:#14171d!important}
-  .holdings .backup-body .backup-heading {border-radius:0!important;border-color:#252a32!important;background:none!important}
-  .holdings .inset {border-radius:16px!important}
-  .holdings button:not(.surface-head,.backup-heading,.section-label) {border-radius:22px!important}
-  .holdings :is(input:not([type=checkbox],[type=radio]),select) {border-radius:16px!important}
+  :is(.surface-head,.backup-heading)[aria-expanded=true],.surface-head.joined {border-radius:24px 24px 0 0!important;border-bottom-color:transparent!important}
+  .surface-body,.backup-body {margin-top:-1px!important;border-color:rgb(255 255 255 / .08)!important;border-top:0!important;border-radius:0 0 24px 24px!important;background:#14171d!important}
+  .surface-head.attention {border-color:rgb(201 169 97 / .45)!important;background:linear-gradient(170deg,#2a261d,#1a1916)!important}
+  .backup-body .backup-heading {border-radius:0!important;border-color:#252a32!important;background:none!important}
+  .inset {border-radius:16px!important}
+  .kpi-card {border-radius:16px!important}
+  .app-shell button:not(.surface,.surface-head,.backup-heading,.section-label,.tab-line,.mobile-nav button,.account-tools button),.dialog button:not(.tab-line),.filter-choices button,.filter-panel .filter-done {border-radius:22px!important}
+  :is(.app-shell,.dialog,.filter-panel) :is(input:not([type=checkbox],[type=radio]),select,textarea) {border-radius:16px!important}
+  .dialog {border-radius:28px!important}
+  .popup,.filter-panel {
+    border-color:rgb(255 255 255 / .16)!important;border-radius:24px!important;background:rgb(30 34 42 / .84)!important;
+    -webkit-backdrop-filter:blur(24px) saturate(1.7);backdrop-filter:blur(24px) saturate(1.7);
+    box-shadow:0 14px 40px rgb(0 0 0 / .5),inset 0 1px rgb(255 255 255 / .16)
+  }
+}
+@media(max-width:820px) and (prefers-reduced-transparency:reduce) {
+  .popup,.filter-panel {background:#1f232b!important;-webkit-backdrop-filter:none;backdrop-filter:none}
 }

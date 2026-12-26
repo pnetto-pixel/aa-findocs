@@ -361,7 +361,7 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
   }
 
   return (
-    <div
+    <div className="surface"
       style={{
         background: T.card,
         border: `1px solid ${T.borderSoft}`,
@@ -461,7 +461,7 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
             <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.red || "#f87171" }}>{tickerError}</span>
           )}
           {showTickerList && tickerSuggestions.length > 0 && (
-            <div
+            <div className="inset"
               style={{
                 position: "absolute",
                 top: "100%",
@@ -526,7 +526,7 @@ function TransactionForm({ initial, knownTickers, transactions = [], onSubmit, o
         )}
 
         {assetClass === "Bank Bonds" && showBondGen && (
-          <div
+          <div className="inset"
             style={{
               gridColumn: "1 / -1",
               border: `1px solid ${T.border}`,
@@ -1348,7 +1348,7 @@ function TransactionTable({
       {/* Bulk toolbar */}
       {bulkError && <div role="alert" style={{ color: T.red, fontFamily: FONT_MONO, fontSize: 11, marginBottom: 8 }}>{bulkError}</div>}
       {selected.size > 0 && (
-        <div
+        <div className="inset"
           style={{
             display: "flex",
             alignItems: "center",
@@ -1385,7 +1385,7 @@ function TransactionTable({
               Change class ▾
             </button>
             {bulkClassMenu && (
-              <div
+              <div className="inset"
                 style={{
                   position: "absolute",
                   top: "100%",
@@ -1475,7 +1475,7 @@ function TransactionTable({
           }}
           onClick={bulkDialog.requestClose}
         >
-          <div {...bulkDialog.dialogProps}
+          <div className="dialog" {...bulkDialog.dialogProps}
             onClick={(e) => e.stopPropagation()}
             style={{
               background: T.cardElev,
@@ -2233,7 +2233,7 @@ function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }
       }}
       onClick={handleClose}
     >
-      <div
+      <div className="dialog"
         onClick={(e) => e.stopPropagation()}
         style={{
           background: T.cardElev,
@@ -2280,7 +2280,7 @@ function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }
             />
             {tickerErr && <div style={errStyle}>{tickerErr}</div>}
             {showTickerList && tickerSuggestions.length > 0 && (
-              <div style={{
+              <div className="inset" style={{
                 position: "absolute",
                 top: "100%",
                 left: 0,
@@ -2393,7 +2393,7 @@ function SplitModal({ open, onClose, onApply, transactions, knownTickers, busy }
 
         {/* Preview */}
         {isValid && (
-          <div style={{
+          <div className="inset" style={{
             background: T.card,
             border: `1px solid ${T.borderSoft}`,
             borderRadius: 4,
@@ -2986,7 +2986,7 @@ function ImportModal({
       }}
       onClick={requestClose}
     >
-      <div
+      <div className="dialog"
         {...dialogProps}
         onClick={(e) => e.stopPropagation()}
         style={{
@@ -3175,7 +3175,7 @@ function ImportModal({
                 ].map((t) => {
                   const active = tab === t.id;
                   return (
-                    <button
+                    <button className="tab-line"
                       key={t.id}
                       onClick={() => setTab(t.id)}
                       style={{
@@ -3298,7 +3298,7 @@ function ImportModal({
               {tab === "sync" && !queueLoading && !queueError && (
                 <div>
                   {isAdmin && (
-                    <div
+                    <div className="inset"
                       style={{
                         display: "flex",
                         alignItems: "center",
@@ -3367,7 +3367,7 @@ function ImportModal({
                     <>
                       {pendingFid.length > 0 && (
                         <div style={{ marginBottom: 16 }}>
-                          <div
+                          <div className="surface-head joined attention"
                             style={{
                               display: "flex",
                               alignItems: "center",
@@ -3400,7 +3400,7 @@ function ImportModal({
                             </span>
                           </div>
 
-                          <div
+                          <div className="surface-body"
                             style={{
                               background: T.card,
                               border: `1px solid ${T.border}`,
@@ -3586,7 +3586,7 @@ function ImportModal({
                           checkboxes, separate from the trades table above. */}
                       {pendingFidBond.length > 0 && (
                         <div style={{ marginBottom: 16 }}>
-                          <div
+                          <div className="surface-head joined attention"
                             style={{
                               display: "flex",
                               alignItems: "center",
@@ -3619,7 +3619,7 @@ function ImportModal({
                             </span>
                           </div>
 
-                          <div
+                          <div className="surface-body"
                             style={{
                               background: T.card,
                               border: `1px solid ${T.border}`,
@@ -3798,7 +3798,7 @@ function ImportModal({
                           captured by the Cash balance update). */}
                       {pendingUnmapped.length > 0 && (
                         <div style={{ marginBottom: 16 }}>
-                          <div
+                          <div className="surface-head joined"
                             style={{
                               display: "flex",
                               alignItems: "center",
@@ -3830,7 +3830,7 @@ function ImportModal({
                               {pendingUnmapped.length}
                             </span>
                           </div>
-                          <div
+                          <div className="surface-body"
                             style={{
                               background: T.card,
                               border: `1px solid ${T.border}`,
@@ -3957,7 +3957,7 @@ function ImportModal({
                           gone — which is exactly when a mistaken dismiss is
                           impossible to notice, let alone undo. */}
                       {dismissedUnmapped.length > 0 && (
-                        <div
+                        <div className="inset"
                           style={{
                             display: "flex",
                             alignItems: "center",
@@ -4118,7 +4118,7 @@ function ImportModal({
               </div>
 
               {parsed.reparseNote && (
-                <div
+                <div className="inset"
                   style={{
                     fontFamily: FONT_MONO,
                     fontSize: 11,
@@ -4142,7 +4142,7 @@ function ImportModal({
                 if (divCount  > 0) parts.push(`${divCount} stock dividend payment${divCount  === 1 ? "" : "s"}`);
                 if (taxCount  > 0) parts.push(`${taxCount} foreign tax payment${taxCount === 1 ? "" : "s"}`);
                 return (
-                  <div
+                  <div className="inset"
                     style={{
                       fontFamily: FONT_MONO,
                       fontSize: 11,
@@ -4192,7 +4192,7 @@ function ImportModal({
               )}
 
               {/* Preview table */}
-              <div
+              <div className="inset"
                 style={{
                   maxHeight: 320,
                   overflowY: "auto",
@@ -4571,7 +4571,7 @@ function ImportModal({
               )}
 
               {mode === "replace" && existingCount > 0 && (
-                <div
+                <div className="inset"
                   style={{
                     fontFamily: FONT_MONO,
                     fontSize: 11,
@@ -4686,7 +4686,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
 
   return (
     <div style={{ marginTop: 24 }}>
-      <button
+      <button className="surface-head"
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
@@ -4732,7 +4732,7 @@ function BondIncomeAudit({ bondIncome, onDelete, saving, valuesHidden }) {
       </button>
 
       {open && (
-        <div
+        <div className="surface-body"
           style={{
             border: `1px solid ${T.border}`,
             borderTop: "none",
@@ -5570,7 +5570,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
         </div>
       </InfoDialog>}
       {error && (
-        <div
+        <div className="inset"
           style={{
             background: T.card,
             border: `1px solid ${T.red}`,
@@ -5623,7 +5623,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
           isAdmin — only the sync trigger itself is admin-gated). */}
       {(pendingSplits.length > 0 || splitEvents.length > 0) && (
         <div style={{ marginBottom: 16 }}>
-          <button
+          <button className={`surface-head${pendingSplits.length > 0 ? " attention" : ""}`} aria-expanded={splitCardOpen}
             onClick={() => setSplitCardOpen((v) => !v)}
             style={{
               display: "flex",
@@ -5669,7 +5669,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
           </button>
 
           {splitCardOpen && (
-            <div
+            <div className="surface-body"
               style={{
                 background: T.card,
                 border: `1px solid ${T.border}`,
@@ -5746,7 +5746,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                       whiteSpace: "nowrap",
                     };
                     return (
-                      <div
+                      <div className="inset"
                         key={key}
                         style={{
                           background: T.cardElev,
@@ -5937,7 +5937,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
                             })
                           : ev.date;
                         return (
-                          <div
+                          <div className="inset"
                             key={i}
                             style={{
                               display: "flex",
@@ -6033,7 +6033,7 @@ export default function TransactionsView({ auth, onAuthFail, knownTickers = [], 
       )}
 
       <div style={{ marginBottom: 16 }}>
-        <button
+        <button className="surface"
           aria-expanded={historyOpen}
           onClick={() => setHistoryOpen((v) => !v)}
           style={{

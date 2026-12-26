@@ -267,12 +267,35 @@ test("Holdings surfaces are rounded on phones only and keep every asset detail",
   await expect(map).toHaveCSS("border-bottom-left-radius","0px");
   await page.getByRole("button",{name:/^Holdings/}).filter({hasText:"1"}).click();
   await page.getByRole("button",{name:"AAA",exact:true}).click();
-  const detail=page.locator(".holdings .inset").filter({hasText:"Refresh price"});
+  const detail=page.locator(".app-shell .inset").filter({hasText:"Refresh price"});
   for(const text of ["Actual","Target","Delta","Position","Class","Refresh price","Lots","Gain / Loss"])
     await expect(detail.getByText(text,{exact:false}).first()).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({width:1280,height:820});
   expect(await radius(total)).toBe("4px");
   expect(await radius(detail)).toBe("2px");
+  expect(state.errors).toEqual([]);
+});
+test("every phone view uses rounded cards and glass popups, and desktop keeps square ones",async({page})=>{
+  const round=()=>page.evaluate(()=>[...document.querySelectorAll(".surface,.surface-head,.panel")].filter(e=>e.offsetParent)
+    .map(e=>getComputedStyle(e).borderTopLeftRadius));
+  const open=async view=>{
+    if(["Events","Planning"].includes(view)) await button(page,"More").click();
+    await button(page,view).click();
+    await expect(page.getByRole("heading",{name:view,exact:true})).toBeVisible();
+  };
+  await page.setViewportSize({width:390,height:820});
+  const state=await openApp(page,{holdings:[{...holding,previousClose:14}],transactions:[trade]});
+  await button(page,"Day change information").click();
+  await expect(page.locator(".popup")).toHaveCSS("backdrop-filter",/blur/);
+  await page.keyboard.press("Escape");
+  for(const view of ["Performance","Dividends","Transactions","Contributions","Planning"]){
+    await open(view);
+    await expect.poll(async()=>(await round()).length).toBeGreaterThan(0);
+    expect(new Set(await round())).toEqual(new Set(["24px"]));
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  }
+  await page.setViewportSize({width:1280,height:820});
+  expect(await round()).not.toContain("24px");
   expect(state.errors).toEqual([]);
 });

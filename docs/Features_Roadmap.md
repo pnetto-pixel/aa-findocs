@@ -14,8 +14,7 @@ O usuário confirmou em produção os dividendos da v1.35.5 e da v1.35.6: aviso 
 
 ## Vidro no celular
 
-- Validar a parte 2 (v1.38.0, Holdings e detalhe do ativo) no iPhone do usuário.
-- Parte 3: Performance. Depois, Dividends, Transactions, Contributions, Events, Planning e as janelas de filtro. Comparar item por item com a tela atual antes de aplicar.
+- Validar no iPhone do usuário as demais telas e as janelas (v1.39.0).
 
 ## Validações da série 1.35
 

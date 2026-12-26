@@ -520,7 +520,7 @@ function CustomTooltip({ active, payload, label, valuesHidden }) {
     ? new Date(label).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
     : label;
   return (
-    <div
+    <div className="inset"
       style={{
         background: T.cardElev,
         border: `1px solid ${T.border}`,
@@ -903,7 +903,7 @@ function PositionPerformanceTable({ rows, valuesHidden, open, onToggle }) {
   return (
     <div style={{ marginTop: 28 }}>
       {/* Card header — same pattern as Rebalance Suggestions */}
-      <button
+      <button className="surface-head" aria-expanded={open}
         onClick={onToggle}
         style={{
           width: "100%",
@@ -972,7 +972,7 @@ function PositionPerformanceTable({ rows, valuesHidden, open, onToggle }) {
       </button>
 
       {open && (
-        <div
+        <div className="surface-body"
           style={{
             background: T.card,
             border: `1px solid ${T.borderSoft}`,
@@ -1090,7 +1090,7 @@ function CompositionTooltip({ active, payload, label, valuesHidden }) {
     : label;
   const total = payload.reduce((s, p) => s + (Number(p.value) || 0), 0);
   return (
-    <div
+    <div className="inset"
       style={{
         background: T.cardElev,
         border: `1px solid ${T.border}`,
@@ -1245,7 +1245,7 @@ function CompositionCard({
 
   return (
     <div style={{ marginTop: 28 }}>
-      <button
+      <button className="surface-head" aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         style={{
           width: "100%",
@@ -1286,7 +1286,7 @@ function CompositionCard({
       </button>
 
       {open && (
-        <div
+        <div className="surface-body"
           style={{
             background: T.card,
             border: `1px solid ${T.borderSoft}`,
@@ -1297,7 +1297,7 @@ function CompositionCard({
           }}
         >
           {isEmpty ? (
-            <div
+            <div className="inset"
               style={{
                 background: T.cardElev,
                 borderRadius: 4,
@@ -1400,7 +1400,7 @@ function CompositionCard({
                 </div>
               </div>
 
-              <div
+              <div className="inset"
                 style={{
                   background: T.cardElev,
                   border: `1px solid ${T.borderSoft}`,
@@ -2235,7 +2235,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
     <div style={{ paddingBottom: 40 }}>
       {/* Portfolio Performance & Net Worth card */}
       <section>
-        <button
+        <button className="surface-head" aria-expanded={perfCardOpen}
           onClick={() => setPerfCardOpen((o) => !o)}
           style={cardHeaderStyle(perfCardOpen)}
         >
@@ -2272,7 +2272,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
         </button>
 
         {perfCardOpen && (
-          <div style={cardBodyStyle}>
+          <div className="surface-body" style={cardBodyStyle}>
             {perfLoading && (
               <div
                 style={{
@@ -2288,7 +2288,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
             )}
 
             {state === "error" && (
-              <div
+              <div className="inset"
                 style={{
                   background: T.cardElev,
                   border: `1px solid ${T.red}44`,
@@ -2402,7 +2402,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
             )}
 
             {perfReady && rawData.length === 0 && (
-              <div
+              <div className="inset"
                 style={{
                   background: T.cardElev,
                   borderRadius: 4,
@@ -2544,7 +2544,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   Difference uses portfolio return with net income minus SPY price return. SPY dividends are excluded.
                 </p>}
                 {/* Chart */}
-                <div
+                <div className="inset"
                   style={{
                     background: T.cardElev,
                     border: `1px solid ${T.borderSoft}`,
@@ -2711,7 +2711,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
       {/* Risk & Drawdown card — Asset Class/Ticker scope from the global chips; time window per-card */}
       {perfReady && analyticsBase && (
         <section style={{ marginTop: 28 }}>
-          <button onClick={() => setRiskOpen((o) => !o)} style={cardHeaderStyle(riskOpen)}>
+          <button className="surface-head" aria-expanded={riskOpen} onClick={() => setRiskOpen((o) => !o)} style={cardHeaderStyle(riskOpen)}>
             <span style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: T.gold }}>
               <Activity size={14} strokeWidth={2} />
               Risk &amp; Drawdown
@@ -2719,10 +2719,10 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
             <ChevronDown size={16} style={{ color: T.textDim, transform: riskOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
           </button>
           {riskOpen && (
-            <div style={cardBodyStyle}>
+            <div className="surface-body" style={cardBodyStyle}>
               <PeriodPills value={riskPeriod} onChange={setRiskPeriod} />
               {!riskStats ? (
-                <div style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
+                <div className="inset" style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
                   Not enough data in this window.
                 </div>
               ) : (
@@ -2764,7 +2764,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   Deepest drawdown: {fmtDateLabel(riskStats.mdd.peakDate)} → {fmtDateLabel(riskStats.mdd.troughDate)}
                 </div>
               )}
-              <div style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
+              <div className="inset" style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
                 <div style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase", color: T.textDim, marginBottom: 8, paddingLeft: 8 }}>
                   Underwater — % Below Peak
                 </div>
@@ -2795,7 +2795,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                     <Tooltip
                       content={({ active, payload }) =>
                         active && payload?.length ? (
-                          <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 4, padding: "8px 12px", fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>
+                          <div className="inset" style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 4, padding: "8px 12px", fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>
                             <div style={{ color: T.textDim, marginBottom: 4 }}>{fmtDateLabel(payload[0].payload.date)}</div>
                             <div style={{ color: T.red }}>{payload[0].payload.dd.toFixed(2)}% below peak</div>
                           </div>
@@ -2823,7 +2823,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
       {/* Monthly Returns heatmap card */}
       {perfReady && rawData.length > 1 && (
         <section style={{ marginTop: 28 }}>
-          <button onClick={() => setMonthlyOpen((o) => !o)} style={cardHeaderStyle(monthlyOpen)}>
+          <button className="surface-head" aria-expanded={monthlyOpen} onClick={() => setMonthlyOpen((o) => !o)} style={cardHeaderStyle(monthlyOpen)}>
             <span style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: T.gold }}>
               <Calendar size={14} strokeWidth={2} />
               Monthly Returns
@@ -2831,10 +2831,10 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
             <ChevronDown size={16} style={{ color: T.textDim, transform: monthlyOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
           </button>
           {monthlyOpen && (
-            <div style={cardBodyStyle}>
+            <div className="surface-body" style={cardBodyStyle}>
               <PeriodPills value={monthlyPeriod} onChange={setMonthlyPeriod} />
               {monthlyData.years.length === 0 ? (
-                <div style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
+                <div className="inset" style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
                   Not enough data in this window.
                 </div>
               ) : (
@@ -2898,7 +2898,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
       {/* Invested vs Growth card */}
       {perfReady && analyticsBase && analyticsBase.hasUsdSeries && (
         <section style={{ marginTop: 28 }}>
-          <button onClick={() => setInvestedOpen((o) => !o)} style={cardHeaderStyle(investedOpen)}>
+          <button className="surface-head" aria-expanded={investedOpen} onClick={() => setInvestedOpen((o) => !o)} style={cardHeaderStyle(investedOpen)}>
             <span style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: T.gold }}>
               <Wallet size={14} strokeWidth={2} />
               Invested vs Growth
@@ -2906,11 +2906,11 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
             <ChevronDown size={16} style={{ color: T.textDim, transform: investedOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
           </button>
           {investedOpen && (
-            <div style={cardBodyStyle}>
+            <div className="surface-body" style={cardBodyStyle}>
               {!!analyticsBase.investedSkipped &&
                 <div role="status" style={{ color: T.gold, fontSize: 12 }}>Invested is pending historical FX.</div>}
               <PeriodPills value={investedPeriod} onChange={setInvestedPeriod} />
-              <div style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
+              <div className="inset" style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
                 <div style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase", color: T.textDim, marginBottom: 8, paddingLeft: 8 }}>
                   Portfolio Value vs Capital Invested
                 </div>
@@ -2941,7 +2941,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                     <Tooltip
                       content={({ active, payload }) =>
                         active && payload?.length && !valuesHidden ? (
-                          <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 4, padding: "8px 12px", fontFamily: FONT_MONO, fontSize: 11, color: T.text, maxWidth: "min(260px, calc(100vw - 48px))", overflowWrap: "anywhere" }}>
+                          <div className="inset" style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 4, padding: "8px 12px", fontFamily: FONT_MONO, fontSize: 11, color: T.text, maxWidth: "min(260px, calc(100vw - 48px))", overflowWrap: "anywhere" }}>
                             <div style={{ color: T.textDim, marginBottom: 4 }}>
                               {fmtDateLabel(new Date(payload[0].payload.dateTs).toISOString().slice(0, 10))}
                             </div>
@@ -2984,7 +2984,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
 
       {/* Total Net Worth History card — monthly snapshots incl. Cash/BRA FI */}
       <section style={{ marginTop: 28 }}>
-        <button onClick={() => setNwHistOpen((o) => !o)} style={cardHeaderStyle(nwHistOpen)}>
+        <button className="surface-head" aria-expanded={nwHistOpen} onClick={() => setNwHistOpen((o) => !o)} style={cardHeaderStyle(nwHistOpen)}>
           <span style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.18em", textTransform: "uppercase", color: T.gold }}>
             <PiggyBank size={14} strokeWidth={2} />
             Total Net Worth History
@@ -2992,19 +2992,19 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
           <ChevronDown size={16} style={{ color: T.textDim, transform: nwHistOpen ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
         </button>
         {nwHistOpen && (
-          <div style={cardBodyStyle}>
+          <div className="surface-body" style={cardBodyStyle}>
             {!dellExcluded && nwHistory.length > 0 && <PeriodPills value={nwPeriod} onChange={setNwPeriod} />}
             {dellExcluded ? (
-              <div style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
+              <div className="inset" style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
                 History unavailable with DELL off. <InfoHelp title="DELL and net worth history">Monthly snapshots store total net worth without a ticker breakdown. Turn DELL on to view the original totals.</InfoHelp>
               </div>
             ) : nwHistory.length === 0 ? (
-              <div style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
+              <div className="inset" style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
                 No snapshots yet. <InfoHelp title="Net worth snapshots">Your total net worth includes Cash, Unallocated and BRA Fixed Income. Only complete valuations update the monthly snapshot. History builds from now on.</InfoHelp>
               </div>
             ) : (
               <>
-                <div style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
+                <div className="inset" style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
                   <ResponsiveContainer width="100%" height={240}>
                     <BarChart data={nwHistoryWindow} margin={{ top: 4, right: 20, left: 8, bottom: 4 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={T.border} vertical={false} />
@@ -3028,7 +3028,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                         cursor={{ fill: T.border + "44" }}
                         content={({ active, payload }) =>
                           active && payload?.length && !valuesHidden ? (
-                            <div style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 4, padding: "8px 12px", fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>
+                            <div className="inset" style={{ background: T.card, border: `1px solid ${T.border}`, borderRadius: 4, padding: "8px 12px", fontFamily: FONT_MONO, fontSize: 11, color: T.text }}>
                               <div style={{ color: T.textDim, marginBottom: 4 }}>{payload[0].payload.month}</div>
                               <div>{fmtUSD(payload[0].payload.value)}</div>
                             </div>

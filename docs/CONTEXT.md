@@ -1,10 +1,18 @@
 # CONTEXT.md — aa-findocs
 
+## v1.39.0 · Vidro no celular, demais telas
+
+- O usuário aprovou a parte 2 e pediu todas as outras telas de uma vez.
+- `surface`, `surface-head`, `surface-body` e `inset` valem em todo o app, até 820 px. Um card novo deve
+  usar uma dessas classes, junto com o estilo inline do desktop. `attention` mantém o tom dourado de pendência.
+- `popup` e `filter-panel` usam `backdrop-filter`, porque abrem sobre conteúdo. `dialog` marca janelas com
+  formulário ou tabela e fica sólido. `tab-line` marca botões que só têm a linha de baixo.
+
 ## v1.38.0 · Vidro no celular, parte 2
 
 - O usuário aprovou a parte 1. A parte 2 cobre Holdings e o detalhe do ativo.
 - As classes `surface`, `surface-head`, `surface-body` e `inset` marcam os cards. As regras ficam em
-  `portfolio.css`, dentro de `.holdings` e até 820 px, com `!important` porque o desktop usa estilos inline.
+  `portfolio.css`, até 820 px, com `!important` porque o desktop usa estilos inline.
 - Os cards não usam `backdrop-filter`: atrás deles só existe o fundo escuro, e o filtro pesaria na rolagem.
 
 ## v1.37.0 · Vidro no celular, parte 1

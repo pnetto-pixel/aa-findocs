@@ -875,7 +875,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
       )}
       <div style={{ display: windowWidth >= 768 ? "flex" : "block", gap: 16, alignItems: "flex-start" }}>
       {/* ── Monthly Plan ── */}
-      <section style={{ ...cardStyle, minWidth: 0, flex: windowWidth >= 768 ? "3 1 0" : undefined }}>
+      <section className="surface" style={{ ...cardStyle, minWidth: 0, flex: windowWidth >= 768 ? "3 1 0" : undefined }}>
         <div style={goldAccent} />
         <CardToggle
           label="Monthly Plan"
@@ -1041,7 +1041,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
 
               <div style={{ display: "flex", gap: 12 }}>
                 {[1, 2].map((half) => (
-                  <div
+                  <div className="inset"
                     key={half}
                     style={{
                       flex: 1,
@@ -1078,7 +1078,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
       </section>
 
       {/* ── This Month (Track) ── */}
-      <section style={{ ...cardStyle, minWidth: 0, flex: windowWidth >= 768 ? "2 1 0" : undefined, marginTop: windowWidth >= 768 ? 0 : 16 }}>
+      <section className="surface" style={{ ...cardStyle, minWidth: 0, flex: windowWidth >= 768 ? "2 1 0" : undefined, marginTop: windowWidth >= 768 ? 0 : 16 }}>
         <div style={goldAccent} />
         <CardToggle
           label="This Month"
@@ -1241,7 +1241,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
       </div>
 
       {/* ── Contribution History ── */}
-      <section style={{ ...cardStyle, marginBottom: 0 }}>
+      <section className="surface" style={{ ...cardStyle, marginBottom: 0 }}>
         <div style={goldAccent} />
         <CardToggle
           label="Contribution History"
@@ -1390,7 +1390,7 @@ function AporteQuinzenal({ auth, onAuthFail, valuesHidden, month }) {
           Limitation: months PRIOR to the first use of this feature have no
           monthlyFixed/extras stored — those cells render as "—" (no invented
           data). The current month is re-snapshotted (idempotent) on every load. */}
-      <section style={{ ...cardStyle, marginTop: 16, marginBottom: 0 }}>
+      <section className="surface" style={{ ...cardStyle, marginTop: 16, marginBottom: 0 }}>
         <div style={goldAccent} />
         <CardToggle
           label="Contribution Capacity History"
