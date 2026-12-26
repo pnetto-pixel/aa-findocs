@@ -53,11 +53,18 @@ test("Dividends shows imported credits without trades and identifies partial his
     bondIncome:[credit],
     dividends:{
       events:[{...credit,incomeType:"dividend",totalReceived:34.42,assetClass:"Bonds",source:"fidelity"}],
-      meta:{historyUnavailableTickers:1},
+      meta:{historyUnavailableTickers:1,coverage:{failed:["VT"],unknown:[],awaiting:[],
+        unconfirmed:[{ticker:"TSM",exDate:"2026-03-17",amountPerShare:.8,qty:10}]}},
     },
   });
   await button(page,"Dividends").click();
   await expect(page.getByText("Dividend history may be incomplete.")).toBeVisible();
+  const help=page.getByRole("button",{name:"Dividend coverage information"});
+  await help.click();
+  await expect(page.getByText("TSM · ex-date 2026-03-17 · about $8.00")).toBeVisible();
+  await expect(page.getByText(/^VT\. Saved payments/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(help).toBeFocused();
   await expect(page.getByText("$34",{exact:true}).first()).toBeVisible();
   await expect(page.getByText(/\d{4} complete/i)).toHaveCount(0);
   expect(result.errors).toEqual([]);

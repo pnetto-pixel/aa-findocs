@@ -39,7 +39,7 @@ test('endpoint JPM 31-Oct / 2-Nov returns one actual credit; futures and unrelat
  globalThis.fetch=async url=>{assert.match(url,/query2.finance.yahoo.com/);return {ok:true,json:async()=>({chart:{result:[{events:{dividends:{one:{date:Date.parse('2026-10-01T12:00:00Z')/1000,amount:1.5}}}}]}})}};
  const request=async(todayISO,bondIncome)=>{let status,body;await handler({method:'POST',body:{transactions:[{id:'buy',ticker:'JPM',side:'buy',date:'2020-01-01',qty:10,assetClass:'Stocks'}],bondIncome,todayISO}},{status(s){status=s;return this},json(b){body=b;return this}});assert.equal(status,200);return body};
  const income=[{kind:'dividend',date:'2026-11-02',ticker:'JPM',amount:15,source:'simplefin'}];
- const result=await request('2026-11-02',income);assert.equal(result.events.length,1);assert.equal(result.events[0].source,'fidelity');assert.equal(result.events[0].date,'2026-11-02');assert.equal(result.events[0].totalReceived,15);assert.equal(result.meta.crossMonthPaymentsReconciled,1);assert.match(writes.at(-1)[0],/:dividends:v17:/);
+ const result=await request('2026-11-02',income);assert.equal(result.events.length,1);assert.equal(result.events[0].source,'fidelity');assert.equal(result.events[0].date,'2026-11-02');assert.equal(result.events[0].totalReceived,15);assert.equal(result.meta.crossMonthPaymentsReconciled,1);assert.match(writes.at(-1)[0],/:dividends:v18:/);
  const prior=await request('2026-10-31',income);assert.equal(prior.events.length,1);assert.equal(prior.events[0].date,'2026-10-31');assert.equal(prior.events[0].source,'api');
  const different=await request('2026-11-02',[{...income[0],amount:30}]);assert.equal(different.events.length,2);
 });
@@ -134,4 +134,81 @@ test('previous month coverage ignores unrelated dates and cold cache, but flags 
  const decemberKey = writes.at(-1)[0];
  assert.equal((await request({todayISO:'2027-01-02',fail:true,buyDate:'2026-12-01'})).previousMonthCoverage.month,'2026-12');
  assert.notEqual(writes.at(-1)[0],decemberKey);
+});
+
+test('one broker credit replaces one payment and leaves the second of the month', () => {
+ const first=api('2025-12-04',33.92,'TFLO'), second=api('2025-12-24',34.40,'TFLO'), credit=broker('2025-12-24',34.42,'TFLO');
+ assert.deepEqual(reconcileDividendPayments([first,second,credit]).events,[first,credit]);
+ const both=[broker('2025-12-04',33.92,'TFLO'),credit];
+ assert.deepEqual(reconcileDividendPayments([first,second,...both]).events,both);
+ // Same payment posted across the month boundary with a different share count.
+ const credits=[broker('2026-11-30',14),broker('2026-12-24',16)];
+ assert.deepEqual(reconcileDividendPayments([api('2026-12-01',15),api('2026-12-24',16),...credits]).events,credits);
+ // Regular and special dividends paid together, credited in a single line.
+ const combined=broker('2026-12-24',20);
+ assert.deepEqual(reconcileDividendPayments([api('2026-12-24',15),api('2026-12-24',5),combined]).events,[combined]);
+});
+
+const dividendRequest = async ({ticker='XYZ', exDates=[], amount=1, bondIncome=[], todayISO='2026-12-25', trades, yahoo, polygon}) => {
+ const calls={yahoo:[],polygon:0};
+ globalThis.fetch = async url => {
+  if (url.includes('query2.finance.yahoo.com')) {
+   calls.yahoo.push(url);
+   if (yahoo) return yahoo;
+   return {ok:true,json:async()=>({chart:{result:[{events:exDates.length?{dividends:Object.fromEntries(exDates.map(d=>[d,{date:Date.parse(d+'T14:30:00Z')/1000,amount}]))}:{}}]}})};
+  }
+  if (url.includes('polygon') && polygon) { calls.polygon++; return {ok:true,json:async()=>({results:polygon.map(([ex_dividend_date,pay_date])=>({ex_dividend_date,pay_date}))})}; }
+  return {ok:false,status:403};
+ };
+ process.env.FINNHUB_API_KEY='test'; if (polygon) process.env.POLYGON_API_KEY='test';
+ try {
+  let result;
+  await handler({method:'POST',body:{todayISO,bondIncome,transactions:trades||[{ticker,side:'buy',date:'2025-01-02',qty:10,assetClass:'Stocks'}]}},
+   {status(code){assert.equal(code,200);return this},json(body){result=body;return this}});
+  return {...result,calls};
+ } finally { delete process.env.FINNHUB_API_KEY; delete process.env.POLYGON_API_KEY; }
+};
+const none={failed:[],unknown:[],unconfirmed:[],awaiting:[]};
+
+test('tickers that pay nothing, CUSIPs and unknown symbols are not outages', async () => {
+ const growth = await dividendRequest({ticker:'AMZN'});
+ assert.deepEqual(growth.meta.coverage,none);
+ assert.equal(growth.meta.historyUnavailableTickers,0);
+ assert.ok(writes.at(-1).at(-1)>300);
+ const bond = await dividendRequest({ticker:'91282CCF6'});
+ assert.equal(bond.calls.yahoo.length,0); assert.deepEqual(bond.meta.coverage,none);
+ const shares = await dividendRequest({ticker:'BRK.B'});
+ assert.match(shares.calls.yahoo[0],/\/BRK-B\?/);
+ const gone = await dividendRequest({ticker:'GONE',yahoo:{ok:false,status:404}});
+ assert.deepEqual(gone.meta.coverage,{...none,unknown:['GONE']}); assert.equal(gone.meta.historyUnavailableTickers,0);
+ const outage = await dividendRequest({ticker:'DOWN',yahoo:{ok:false,status:503}});
+ assert.deepEqual(outage.meta.coverage,{...none,failed:['DOWN']}); assert.equal(writes.at(-1).at(-1),300);
+});
+
+test('entitlement needs a purchase before the ex-date and survives a sale on it', async () => {
+ payDates.set('dividends:paydates:v1:XYZ',[{exDate:'2026-12-01',payDate:'2026-12-10'}]);
+ const trade=(side,date,qty)=>({ticker:'XYZ',side,date,qty,assetClass:'Stocks'});
+ const total=async trades=>(await dividendRequest({exDates:['2026-12-01'],trades})).events.map(e=>e.qtyHeld);
+ assert.deepEqual(await total([trade('buy','2026-12-01',10)]),[]);
+ assert.deepEqual(await total([trade('buy','2026-11-30',10),trade('sell','2026-12-01',10)]),[10]);
+ payDates.delete('dividends:paydates:v1:XYZ');
+});
+
+test('undated payments are explained by broker credits, awaited when recent and named when old', async () => {
+ const exDates=['2026-03-02','2026-09-01','2026-12-15'];
+ const result=await dividendRequest({ticker:'ADR',exDates,bondIncome:[{kind:'dividend',ticker:'ADR',date:'2026-09-20',amount:9}]});
+ assert.deepEqual(result.meta.coverage.unconfirmed.map(p=>p.exDate),['2026-03-02']);
+ assert.deepEqual(result.meta.coverage.awaiting.map(p=>p.exDate),['2026-12-15']);
+ assert.equal(result.meta.payDateUncertainSkipped,1);
+ assert.deepEqual(result.events.map(e=>e.totalReceived),[9]);
+});
+
+test('a dividend newer than the weekly pay-date cache is looked up at once', async () => {
+ payDates.set('dividends:paydates:v1:NEW',[{exDate:'2026-09-01',payDate:'2026-09-10'}]);
+ const known=await dividendRequest({ticker:'NEW',exDates:['2026-09-01'],polygon:[]});
+ assert.equal(known.calls.polygon,0);
+ const fresh=await dividendRequest({ticker:'NEW',exDates:['2026-09-01','2026-12-01'],polygon:[['2026-09-01','2026-09-10'],['2026-12-01','2026-12-10']]});
+ assert.equal(fresh.calls.polygon,1);
+ assert.deepEqual(fresh.events.map(e=>e.date),['2026-09-10','2026-12-10']);
+ assert.deepEqual(fresh.meta.coverage,none);
 });

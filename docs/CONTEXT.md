@@ -1,5 +1,24 @@
 # CONTEXT.md — aa-findocs
 
+## v1.35.5 · Cobertura do histórico de dividendos
+
+Os zeros de dezembro de 2025 vistos na v1.35.3 (TFLO e outros) foram reproduzidos com
+dados fictícios. O cache semanal de datas do Polygon vencia, a consulta não
+voltava a tempo e a API excluía os pagamentos sem data. O ano atual seguia correto
+porque vem dos créditos da Fidelity. O histórico da v1.35.4 evita a repetição.
+
+- `meta.coverage` separa `failed` (fonte sem resposta), `unknown` (símbolo que o Yahoo
+  não reconhece), `unconfirmed` (mais de 45 dias após a data ex, sem data de pagamento)
+  e `awaiting` (recente). Só `failed` e `unconfirmed` geram aviso. Uma resposta vazia do
+  Yahoo é válida: o ativo não paga dividendos. CUSIPs não são consultados.
+- `reconcileDividendPayments` associa cada crédito da corretora a um pagamento, pela
+  data mais próxima. Não voltar à exclusão por mês: o TFLO paga duas vezes em dezembro.
+- O direito ao dividendo usa a posição da véspera da data ex.
+- O Polygon só é consultado para ativos com pagamento sem data, no máximo 5 por
+  requisição. Uma consulta que não resolve a data é repetida após 6 horas.
+- A Fidelity exporta períodos antigos por trimestre. O usuário não vai importar o
+  passado inteiro, então o histórico depende das fontes externas e do Redis.
+
 ## v1.35.4 · Continuidade do histórico de dividendos
 
 O cálculo de `POST /api/dividends` guarda no Redis as datas de pagamento e os
