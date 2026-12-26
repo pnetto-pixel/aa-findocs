@@ -974,7 +974,7 @@ function AllocationCSVImportModal({ auth, holdings, transactions, onClose, onApp
         boxSizing: "border-box",
       }}
     >
-      <div {...allocationDialog.dialogProps}
+      <div className="dialog" {...allocationDialog.dialogProps}
         onClick={(e) => e.stopPropagation()}
         style={{
           background: TM.card,
@@ -2981,7 +2981,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               }}
               onClick={statusDialog.requestClose}
             >
-              <div {...statusDialog.dialogProps}
+              <div className="dialog" {...statusDialog.dialogProps}
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   background: T.card,
@@ -3075,7 +3075,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               }}
               onClick={alertsDialog.requestClose}
             >
-              <div {...alertsDialog.dialogProps}
+              <div className="dialog" {...alertsDialog.dialogProps}
                 onClick={(e) => e.stopPropagation()}
                 style={{
                   background: T.cardElev,
@@ -3251,7 +3251,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                                     <AlertCircle size={14} style={{ color, flexShrink: 0, opacity: a.read ? 0.5 : 1 }} />
                                   );
                                   return (
-                                    <div
+                                    <div className="inset"
                                       key={a.id}
                                       style={{
                                         display: "flex",
@@ -3328,7 +3328,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
 
           {/* Toast notification (fixed at bottom) */}
           {toast && (
-            <div
+            <div className="inset"
               style={{
                 position: "fixed",
                 bottom: `calc(20px + env(safe-area-inset-bottom, 0px))`,
@@ -3726,7 +3726,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           )}
 
           {activeView === "dashboard" && (
-          <div className="holdings">
+          <div>
           {/* Total value card */}
           <section className="surface"
             aria-label={isExDell ? "Ex-DELL total value" : "Total Value"}

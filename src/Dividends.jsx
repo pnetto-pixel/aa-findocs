@@ -292,7 +292,7 @@ function CardTitle({ icon, children }) {
 
 function KpiCard({ label, value, color, yoy, sub }) {
   return (
-    <div
+    <div className="inset"
       style={{
         background: T.cardElev,
         border: `1px solid ${T.borderSoft}`,
@@ -749,7 +749,7 @@ function PositionDividendsTable({ rows, transactions, valuesHidden, open, onTogg
 
   return (
     <div style={{ marginTop: 16 }}>
-      <button onClick={onToggle} style={cardHeaderStyle(open)}>
+      <button className="surface-head" aria-expanded={open} onClick={onToggle} style={cardHeaderStyle(open)}>
         <CardTitle icon={<BarChart2 size={14} strokeWidth={2} />}>Position Dividends</CardTitle>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {open && (
@@ -792,7 +792,7 @@ function PositionDividendsTable({ rows, transactions, valuesHidden, open, onTogg
       </button>
 
       {open && (
-        <div
+        <div className="surface-body"
           style={{
             background: T.card,
             border: `1px solid ${T.borderSoft}`,
@@ -984,13 +984,13 @@ function DividendsMonthlyMap({ events, valuesHidden, open, onToggle }) {
 
   return (
     <div style={{ marginTop: 16 }}>
-      <button onClick={onToggle} style={cardHeaderStyle(open)}>
+      <button className="surface-head" aria-expanded={open} onClick={onToggle} style={cardHeaderStyle(open)}>
         <CardTitle icon={<Calendar size={14} strokeWidth={2} />}>Dividends Monthly Map</CardTitle>
         <ChevronDown size={16} style={{ color: T.textDim, transform: open ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
       </button>
 
       {open && (
-        <div
+        <div className="surface-body"
           style={{
             background: T.card,
             border: `1px solid ${T.borderSoft}`,
@@ -1359,7 +1359,7 @@ function YearVsYearTable({ events, transactions, valuesHidden, open, onToggle })
 
   return (
     <div style={{ marginTop: 16 }}>
-      <button onClick={onToggle} style={cardHeaderStyle(open)}>
+      <button className="surface-head" aria-expanded={open} onClick={onToggle} style={cardHeaderStyle(open)}>
         <CardTitle icon={<BarChart2 size={14} strokeWidth={2} />}>Dividends Monthly Y/Y</CardTitle>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
           {open && (
@@ -1402,7 +1402,7 @@ function YearVsYearTable({ events, transactions, valuesHidden, open, onToggle })
       </button>
 
       {open && (
-        <div style={{
+        <div className="surface-body" style={{
           background: T.card,
           border: `1px solid ${T.borderSoft}`,
           borderTop: "none",
@@ -1616,7 +1616,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
 
   return (
     <div style={{ marginTop: 16 }}>
-      <button onClick={onToggle} style={cardHeaderStyle(open)}>
+      <button className="surface-head" aria-expanded={open} onClick={onToggle} style={cardHeaderStyle(open)}>
         <CardTitle icon={<Receipt size={14} strokeWidth={2} />}>Dividend History</CardTitle>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, letterSpacing: "0.06em" }}>
@@ -1627,7 +1627,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
       </button>
 
       {open && (
-        <div style={{ background: T.card, border: `1px solid ${T.borderSoft}`, borderTop: "none", borderRadius: "0 0 4px 4px", marginTop: -1, overflow: "hidden" }}>
+        <div className="surface-body" style={{ background: T.card, border: `1px solid ${T.borderSoft}`, borderTop: "none", borderRadius: "0 0 4px 4px", marginTop: -1, overflow: "hidden" }}>
           {hasTaxRows && (
             <div style={{ display: "flex", gap: 18, padding: "10px 16px", borderBottom: `1px solid ${T.borderSoft}`, background: "rgba(224,164,88,0.04)" }}>
               <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textDim }}>
@@ -1883,7 +1883,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
     <div style={{ paddingBottom: 40 }}>
       {/* ── Income History card (KPIs + chart inside) ── */}
       <section>
-        <button onClick={() => setIncomeOpen((o) => !o)} style={cardHeaderStyle(incomeOpen)}>
+        <button className="surface-head" aria-expanded={incomeOpen} onClick={() => setIncomeOpen((o) => !o)} style={cardHeaderStyle(incomeOpen)}>
           <CardTitle icon={<TrendingUp size={14} strokeWidth={2} />}>Income History</CardTitle>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {state === "loading" && (
@@ -1896,7 +1896,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
         </button>
 
         {incomeOpen && (
-          <div style={cardBodyStyle}>
+          <div className="surface-body" style={cardBodyStyle}>
             {state === "loading" && (
               <div style={{ fontFamily: FONT_MONO, fontSize: 13, color: T.textDim, padding: "32px 0", textAlign: "center" }}>
                 Fetching US dividends…
@@ -1904,7 +1904,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
             )}
 
             {state === "error" && (
-              <div style={{ background: T.cardElev, border: `1px solid ${T.red}44`, borderRadius: 4, padding: "16px 20px", fontFamily: FONT_MONO, fontSize: 13, color: T.red }}>
+              <div className="inset" style={{ background: T.cardElev, border: `1px solid ${T.red}44`, borderRadius: 4, padding: "16px 20px", fontFamily: FONT_MONO, fontSize: 13, color: T.red }}>
                 {error}
               </div>
             )}
@@ -1915,7 +1915,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
                 {/* Current month anchor + M/M and Y/Y comparisons */}
                 {(selectedYears.size === 0 || selectedYears.has(String(new Date().getFullYear()))) && (
                   <div style={{ marginBottom: 20 }}>
-                    <div
+                    <div className="inset"
                       style={{
                         background: T.cardElev,
                         border: `1px solid ${T.gold}66`,
@@ -1983,7 +1983,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
                           delta: kpis.yoyMonth,
                         },
                       ].map((comparison) => (
-                        <div
+                        <div className="inset"
                           key={comparison.key}
                           style={{
                             background: T.cardElev,

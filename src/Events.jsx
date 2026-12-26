@@ -337,7 +337,7 @@ function EventDetail({ ev, qty, real, todayISO, hidden }) {
 function EventCard({ ev, todayISO, qty, real, hidden }) {
   const isPast = ev.date < todayISO;
   return (
-    <div
+    <div className="surface"
       style={{
         background: T.card,
         border: `1px solid ${T.borderSoft}`,
@@ -379,7 +379,7 @@ function EventCard({ ev, todayISO, qty, real, hidden }) {
 
 function GroupHeader({ label, collapsed, onToggle }) {
   return (
-    <button
+    <button className="tab-line"
       onClick={onToggle}
       style={{
         width: "100%",
