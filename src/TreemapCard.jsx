@@ -128,7 +128,7 @@ export default function TreemapCard({ holdings, isExDell, usdBrlRate, valuesHidd
 
   if (allRows.length === 0) {
     return (
-      <div
+      <div className="inset"
         style={{
           background: T.cardElev,
           borderRadius: 4,
@@ -149,11 +149,11 @@ export default function TreemapCard({ holdings, isExDell, usdBrlRate, valuesHidd
         <MultiFilter label="Class" options={classes} selected={classFilter} onChange={setClassFilter} />
       )}
       {data.length === 0 ? (
-        <div style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
+        <div className="inset" style={{ background: T.cardElev, borderRadius: 4, padding: "20px 24px", fontFamily: FONT_MONO, fontSize: 13, color: T.textDim }}>
           No holdings in the selected classes.
         </div>
       ) : (
-      <div style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: 8 }}>
+      <div className="inset" style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: 8 }}>
         <ResponsiveContainer width="100%" height={300}>
           <Treemap
             data={data}

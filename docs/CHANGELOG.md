@@ -2,6 +2,11 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.38.0 · 26 de dezembro de 2026
+
+- No celular, os cards, botões, campos e o detalhe do ativo em Holdings têm cantos arredondados e um fundo que combina com as barras de vidro.
+- Todos os textos e controles continuam no mesmo lugar. O desktop não mudou.
+
 ## v1.37.0 · 26 de dezembro de 2026
 
 - No celular, a barra inferior e os botões do topo ficam em vidro translúcido, flutuando sobre a tela. Deslizar o dedo pela barra também troca de aba.

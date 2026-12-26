@@ -1,5 +1,12 @@
 # CONTEXT.md — aa-findocs
 
+## v1.38.0 · Vidro no celular, parte 2
+
+- O usuário aprovou a parte 1. A parte 2 cobre Holdings e o detalhe do ativo.
+- As classes `surface`, `surface-head`, `surface-body` e `inset` marcam os cards. As regras ficam em
+  `portfolio.css`, dentro de `.holdings` e até 820 px, com `!important` porque o desktop usa estilos inline.
+- Os cards não usam `backdrop-filter`: atrás deles só existe o fundo escuro, e o filtro pesaria na rolagem.
+
 ## v1.37.0 · Vidro no celular, parte 1
 
 - O usuário escolheu o nível de vidro **Balanced** e a entrega por partes. A parte 1 cobre a
