@@ -75,13 +75,21 @@ import { portfolioDigest } from '../lib/portfolio-cache.js';
 // v4: future-pay-date dividends now excluded (was: included as received income).
 // v3: pay dates now sourced from Polygon (was Nasdaq in v2, ex-date in v1).
 // v13: reconcile equal broker/API payments across month-boundary posting dates.
-const CACHE_VERSION = 'v17';
+// v18: match broker credits payment by payment, require the purchase before the
+//      ex-date, and report which payments are unconfirmed (`meta.coverage`).
+const CACHE_VERSION = 'v18';
 const TIMEOUT_MS = 12000;
 // Max day gap when matching a Yahoo ex-date to a Polygon row's ex-date (sources can differ ±1d).
 const EX_DATE_MATCH_TOLERANCE_DAYS = 5;
 // Per-ticker pay-date cache (immutable facts) — refetched weekly to pick up new dividends.
 const PAYDATE_CACHE_VERSION = 'v1';
 const PAYDATE_CACHE_TTL_SECONDS = 7 * 24 * 3600;
+// A successful lookup that still lacks an ex-date is not repeated for a while, so
+// tickers the source does not cover cannot use up the budget of the others.
+const PAYDATE_RECHECK_SECONDS = 6 * 3600;
+// Most payments land within weeks of the ex-date. Until then an unknown pay date
+// means "not paid yet" rather than a gap in the history.
+const PAYMENT_GRACE_DAYS = 45;
 // Polygon free tier ≈ 5 req/min. Warm at most this many cold tickers per request (burst).
 const MAX_FRESH_PAYDATE_FETCHES = 5;
 // Short TTL for a partial result (some pay dates still cold) — was not being cached at
@@ -105,6 +113,8 @@ const FINNHUB_PAYDATE_CACHE_TTL_SECONDS = 7 * 24 * 3600;
 // get dividend data — isBrazilianTicker gates out actual B3 tickers (e.g. VALE3).
 // Unallocated USD is included so tickers not yet reclassified still receive dividend data.
 const AUTO_CLASSES = new Set(['Stocks', 'Real Estate', 'Alternative', 'Bonds', 'BRA Stocks', 'Unallocated USD']);
+
+const CUSIP_RX = /^(?=.*\d)[0-9A-Z]{9}$/i;
 
 function isBrazilianTicker(t) {
   return /^[A-Z]{4}\d{1,2}$/i.test(t);
@@ -166,10 +176,13 @@ async function fetchWithTimeout(url, options = {}, ms = TIMEOUT_MS) {
   }
 }
 
-// Returns [{date:"YYYY-MM-DD", amount}] sorted asc, or null on network failure.
+// Returns [{date:"YYYY-MM-DD", amount}] sorted asc, null on failure, or
+// UNKNOWN_SYMBOL when Yahoo answers that it has no such ticker.
+const UNKNOWN_SYMBOL = 'unknown-symbol';
 async function fetchYahooDividends(ticker) {
+  // Yahoo writes share classes with a dash (BRK-B), brokers with a dot (BRK.B).
   const url =
-    `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}` +
+    `https://query2.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker.replace(/\./g, '-'))}` +
     `?range=10y&interval=1d&events=div`;
   try {
     const r = await fetchWithTimeout(url, {
@@ -179,6 +192,7 @@ async function fetchYahooDividends(ticker) {
           '(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
       },
     });
+    if (r.status === 404) return UNKNOWN_SYMBOL;
     if (!r.ok) return null;
     const data = await r.json();
     const chart = data?.chart?.result?.[0];
@@ -296,45 +310,37 @@ function payDateForExDate(rows, exDate) {
   return null;
 }
 
-// Resolve pay-date rows per ticker using a per-ticker Redis cache, warming at most
-// MAX_FRESH_PAYDATE_FETCHES cold tickers per request (so Polygon's 5/min never bites).
-// Returns { rowsByTicker: Map<ticker, rows[]|null>, allWarm, warmed }.
-async function loadPayDateRows(redis, tickers) {
+// Read the cached Polygon pay dates of every ticker. Map<ticker, rows[]|null>.
+async function readPayDateRows(redis, tickers) {
   const rowsByTicker = new Map();
-  const cached = await Promise.all(
-    tickers.map((t) => redis.get(payDateCacheKey(t)).catch(() => null))
-  );
-  const cold = [];
-  tickers.forEach((t, i) => {
-    if (cached[i] != null) {
-      try {
-        rowsByTicker.set(t, JSON.parse(cached[i]));
-        return;
-      } catch {
-        /* fall through to cold */
-      }
-    }
-    rowsByTicker.set(t, null);
-    cold.push(t);
-  });
+  await Promise.all(tickers.map(async (ticker) => {
+    const cached = await redis.get(payDateCacheKey(ticker)).catch(() => null);
+    let rows = null;
+    try { rows = cached == null ? null : JSON.parse(cached); } catch { /* refetch */ }
+    rowsByTicker.set(ticker, rows);
+  }));
+  return rowsByTicker;
+}
 
-  const toFetch = cold.slice(0, MAX_FRESH_PAYDATE_FETCHES);
-  let warmed = 0;
-  await Promise.all(
-    toFetch.map(async (t) => {
-      const rows = await fetchPolygonPayDates(t);
-      if (rows != null) {
-        rowsByTicker.set(t, rows);
-        warmed++;
-        await redis
-          .set(payDateCacheKey(t), JSON.stringify(rows), 'EX', PAYDATE_CACHE_TTL_SECONDS)
-          .catch(() => {});
-      }
-    })
-  );
-
-  const allWarm = tickers.every((t) => rowsByTicker.get(t) != null);
-  return { rowsByTicker, allWarm, warmed };
+// Fetch Polygon pay dates only for tickers that have a payment without a date,
+// at most MAX_FRESH_PAYDATE_FETCHES per request (Polygon's 5/min). Updates
+// `rowsByTicker` in place and returns false while lookups are still pending.
+async function fetchMissingPayDates(redis, rowsByTicker, tickers) {
+  const recheckKey = (ticker) => `${payDateCacheKey(ticker)}:checked`;
+  const checked = await Promise.all(tickers.map((t) => redis.get(recheckKey(t)).catch(() => null)));
+  const due = tickers.filter((_, i) => checked[i] == null);
+  const batch = due.slice(0, MAX_FRESH_PAYDATE_FETCHES);
+  const done = await Promise.all(batch.map(async (ticker) => {
+    const rows = await fetchPolygonPayDates(ticker);
+    if (rows == null) return false;
+    rowsByTicker.set(ticker, rows);
+    await Promise.all([
+      redis.set(payDateCacheKey(ticker), JSON.stringify(rows), 'EX', PAYDATE_CACHE_TTL_SECONDS),
+      redis.set(recheckKey(ticker), '1', 'EX', PAYDATE_RECHECK_SECONDS),
+    ]).catch(() => {});
+    return true;
+  }));
+  return batch.length === due.length && done.every(Boolean);
 }
 
 // Qty of ticker held at close of date, derived from transaction log.
@@ -346,6 +352,13 @@ function qtyAtDate(transactions, ticker, date) {
     else if (tx.side === 'sell') qty -= (tx.qty || 0);
   }
   return Math.max(0, qty);
+}
+
+// Shares that earn a dividend: bought before the ex-date. A purchase on the
+// ex-date does not qualify, and a sale on it keeps the right to the payment.
+function qtyEntitled(transactions, ticker, exDate) {
+  const dayBefore = new Date(Date.parse(exDate + 'T00:00:00Z') - MS_PER_DAY).toISOString().slice(0, 10);
+  return qtyAtDate(transactions, ticker, dayBefore);
 }
 
 async function mapConcurrent(items, fn, concurrency = 3) {
@@ -403,6 +416,9 @@ export default async function handler(req, res) {
   });
 
   const transactions = body.transactions;
+  // What the UI lists: sources that failed, tickers no source knows, and
+  // payments without a confirmed date.
+  const sourceCoverage = { failed: [], unknown: [], unconfirmed: [], awaiting: [] };
 
   // Fidelity-imported stock dividend events: exact amounts, no API fetch needed.
   // These come from bondIncome entries with kind="dividend" (same store as bond interest).
@@ -420,11 +436,9 @@ export default async function handler(req, res) {
   const fidelityTaxEvents = Array.isArray(body.bondIncome)
     ? body.bondIncome.filter((e) => e.kind === 'tax' && e.ticker && e.date && e.amount > 0)
     : [];
-  // (ticker, YYYY-MM) pairs that a Fidelity import actually covers. Used to de-dupe
-  // API dividends per month — NOT per ticker. A Fidelity import only covers the
-  // months present in the imported CSV(s), so a ticker can have a Fidelity dividend
-  // for June yet still need Yahoo data for May. De-duping per month keeps the exact
-  // Fidelity amount where it exists and falls back to Yahoo for every other month.
+  // (ticker, YYYY-MM) pairs with a Fidelity credit. Only used by previousMonthCoverage.
+  // De-duplication is per payment: a ticker can pay twice in a month (TFLO in
+  // December) while the import covers one of them.
   const fidelityCoveredMonths = new Set(
     fidelityDivEvents.map((e) => `${e.ticker}|${e.date.slice(0, 7)}`)
   );
@@ -448,13 +462,15 @@ export default async function handler(req, res) {
   }
 
   // Fetch Yahoo/Finnhub for ALL eligible tickers — including ones with a Fidelity
-  // import. We de-dupe per (ticker, month) below rather than skipping a ticker
+  // import. We de-dupe per payment below rather than skipping a ticker
   // wholesale, so a partial Fidelity import (e.g. only June) never erases that
   // ticker's API dividends for the months it doesn't cover (e.g. May).
-  const tickers = [...new Set(relevant.map((tx) => tx.ticker))];
+  // Individual bonds are filed by CUSIP, which no dividend source lists. Their
+  // coupons come from the broker import.
+  const tickers = [...new Set(relevant.map((tx) => tx.ticker))].filter((t) => !CUSIP_RX.test(t));
 
   if (!tickers.length && !fidelityDivEvents.length && !fidelityTaxEvents.length) {
-    return res.status(200).json({ events: [], foreignTax: [], meta: { tickers: 0, eventsFound: 0, previousMonthCoverage: previousMonthCoverage() } });
+    return res.status(200).json({ events: [], foreignTax: [], meta: { tickers: 0, eventsFound: 0, previousMonthCoverage: previousMonthCoverage(), coverage: sourceCoverage } });
   }
 
   // Yahoo (primary, keyless) → ex-dates + amounts.
@@ -463,22 +479,37 @@ export default async function handler(req, res) {
   // When tickers is empty (all covered by Fidelity), skip external API calls entirely.
   const finnhubKey = process.env.FINNHUB_API_KEY;
   const serverDay = new Date().toISOString().slice(0, 10);
-  const [divsByTicker, payInfo] = await Promise.all([
-    tickers.length
-      ? mapConcurrent(tickers, async (ticker) => {
-          let [divs, history] = await Promise.all([
-            fetchYahooDividends(ticker),
-            loadDividendHistory(redis, ticker),
-          ]);
-          if (finnhubKey && (divs === null || divs.length === 0)) {
-            divs = await fetchFinnhubDividends(ticker, finnhubKey);
-          }
-          return { ticker, divs, history };
-        }, 6)
-      : Promise.resolve([]),
-    loadPayDateRows(redis, tickers),
+  const [divsByTicker, rowsByTicker] = await Promise.all([
+    mapConcurrent(tickers, async (ticker) => {
+      const [yahoo, history] = await Promise.all([
+        fetchYahooDividends(ticker),
+        loadDividendHistory(redis, ticker),
+      ]);
+      const unknown = yahoo === UNKNOWN_SYMBOL;
+      let divs = unknown ? null : yahoo;
+      // An empty Yahoo answer is valid: most tickers here simply pay nothing.
+      // The fallback only replaces it when it has actual payments to add.
+      if (finnhubKey && !divs?.length) divs = (await fetchFinnhubDividends(ticker, finnhubKey)) || divs;
+      return { ticker, divs, history, unknown };
+    }, 6),
+    readPayDateRows(redis, tickers),
   ]);
-  const { rowsByTicker, allWarm } = payInfo;
+
+  // Tickers with an entitled payment whose date neither the source, the cache
+  // nor the saved history knows. This also covers a dividend announced after
+  // the weekly cache was written.
+  const withoutPayDate = () => divsByTicker.filter(({ ticker, divs, history }) =>
+    (divs || []).some(({ date, payDate }) => date <= todayISO && !payDate && !history.has(date) &&
+      !payDateForExDate(rowsByTicker.get(ticker), date) && qtyEntitled(transactions, ticker, date) > 0)
+  ).map(({ ticker }) => ticker);
+  const allWarm = await fetchMissingPayDates(redis, rowsByTicker, withoutPayDate());
+  // Second opinion for what Polygon does not cover (ADRs such as TSM).
+  const finnhubPayRowsByTicker = new Map();
+  if (finnhubKey) {
+    await mapConcurrent(withoutPayDate(), async (ticker) => {
+      finnhubPayRowsByTicker.set(ticker, await loadFinnhubPayDateRowsForTicker(redis, ticker, finnhubKey));
+    }, 6);
+  }
 
   let events = [];
   let payDatesMatched = 0;
@@ -489,9 +520,6 @@ export default async function handler(req, res) {
   let historyUnavailableTickers = 0;
   let retainedHistoricalPayments = 0;
   const historyWrites = [];
-  // Lazy, per-ticker Finnhub pay-date rows — only fetched (and cached) for tickers whose
-  // first event doesn't resolve a pay date via Polygon/Finnhub's own payDate field.
-  const finnhubPayRowsByTicker = new Map(); // ticker -> rows[]|null, populated on demand
 
   // Convert Fidelity-imported dividend events directly — exact totalReceived, no API
   // reconstruction of the amount. $/share and qty are still derived for display: qty is
@@ -555,38 +583,32 @@ export default async function handler(req, res) {
   // Cash that hasn't landed yet isn't received income. Yahoo lists recently-declared
   // dividends whose ex-date has already passed (so qtyAtDate > 0 and we'd build an event)
   // but whose pay date is still in the future — those must not show in history/KPIs.
-  for (const { ticker, divs, history } of divsByTicker) {
-    if (divs === null || (!divs.length && history.size > 0)) {
+  for (const { ticker, divs, history, unknown } of divsByTicker) {
+    if (unknown && divs === null) {
+      sourceCoverage.unknown.push(ticker);
+    } else if (divs === null || (!divs.length && history.size > 0)) {
       if (heldBeforeCutoff.has(ticker)) flagPreviousMonth(ticker);
       historyUnavailableTickers++;
+      sourceCoverage.failed.push(ticker);
     }
+    // Broker credits that can account for a payment without a known date.
+    const credits = [...new Set(fidelityDivEvents.filter((e) => e.ticker === ticker).map((e) => e.date))].sort();
     const assetClass = relevant.find((tx) => tx.ticker === ticker)?.assetClass || 'Stocks';
     const payRows = rowsByTicker.get(ticker); // rows[] | null (not warmed yet)
     const observed = new Map();
     const resolved = [];
+    const undated = [];
     for (const { date: exDate, amount, payDate: divPayDate } of divs || []) {
       // Entitlement is fixed at the ex-date — that is the qty that earned this dividend.
-      const qty = qtyAtDate(transactions, ticker, exDate);
+      const qty = qtyEntitled(transactions, ticker, exDate);
       if (qty <= 0) continue;
       // Finnhub supplies payDate directly (when Finnhub was the primary source, i.e.
       // Yahoo was empty); Yahoo-sourced events fall back to Polygon lookup first.
       let payDate = divPayDate || payDateForExDate(payRows, exDate);
       let resolvedViaFinnhub = false;
-      // Polygon didn't cover this ex-date (e.g. ADRs like TSM). Try Finnhub's payDate
-      // as a second opinion — lazily, once per ticker, cached across the request.
-      if (!payDate && finnhubKey) {
-        if (!finnhubPayRowsByTicker.has(ticker)) {
-          finnhubPayRowsByTicker.set(
-            ticker,
-            await loadFinnhubPayDateRowsForTicker(redis, ticker, finnhubKey)
-          );
-        }
-        const finnhubRows = finnhubPayRowsByTicker.get(ticker);
-        const finnhubPay = payDateForExDate(finnhubRows, exDate);
-        if (finnhubPay) {
-          payDate = finnhubPay;
-          resolvedViaFinnhub = true;
-        }
+      if (!payDate) {
+        payDate = payDateForExDate(finnhubPayRowsByTicker.get(ticker), exDate);
+        resolvedViaFinnhub = !!payDate;
       }
       const previous = history.get(exDate);
       if (payDate && payDate < serverDay && Number.isFinite(amount) && amount > 0) {
@@ -600,12 +622,9 @@ export default async function handler(req, res) {
       }
       if (!payDate) {
         payDatesMissing++;
-        if (exDate <= todayISO) {
-          payDateUncertainSkipped++;
-          if (exDate <= previousMonthEnd) flagPreviousMonth(ticker, exDate);
-        } else {
-          futureSkipped++;
-        }
+        if (exDate > todayISO) { futureSkipped++; continue; }
+        if (exDate <= previousMonthEnd) flagPreviousMonth(ticker, exDate);
+        undated.push({ ticker, exDate, amountPerShare: amount, qty });
         continue;
       }
       if (resolvedViaFinnhub) payDatesResolvedViaFinnhub++;
@@ -616,7 +635,7 @@ export default async function handler(req, res) {
     const paymentsByDate = Map.groupBy(resolved, row => row.payDate);
     for (const [exDate, payments] of history) {
       if (sourceExDates.has(exDate)) continue;
-      const qty = qtyAtDate(transactions, ticker, exDate);
+      const qty = qtyEntitled(transactions, ticker, exDate);
       if (qty <= 0) continue;
       // Providers can disagree by a day. Prefer the current observation and
       // keep one copy if the archive has both versions during an outage.
@@ -640,12 +659,23 @@ export default async function handler(req, res) {
       historyWrites.push(redis.hset(dividendHistoryKey(ticker), updates).catch(() => {}));
     }
 
+    // Each credit answers for one payment. Take out those of dated payments
+    // first, then let what is left explain the payments without a date.
+    for (const { payDate } of resolved) {
+      const i = credits.findIndex((date) => daysBetween(date, payDate) <= 7);
+      if (i >= 0) credits.splice(i, 1);
+    }
+    for (const payment of undated) {
+      const i = credits.findIndex((date) => date >= payment.exDate && daysBetween(date, payment.exDate) <= PAYMENT_GRACE_DAYS);
+      if (i >= 0) { credits.splice(i, 1); continue; }
+      if (daysBetween(payment.exDate, todayISO) <= PAYMENT_GRACE_DAYS) sourceCoverage.awaiting.push(payment);
+      else { payDateUncertainSkipped++; sourceCoverage.unconfirmed.push(payment); }
+    }
+
     for (const { exDate, payDate, amount, qty } of resolved) {
       payDatesMatched++;
+      // Broker credits replace the matching estimate in reconcileDividendPayments.
       if (payDate > todayISO) { futureSkipped++; continue; }
-      // De-dupe against Fidelity: if an exact Fidelity dividend already covers this
-      // ticker+month, skip the API-reconstructed one so we don't double-count.
-      if (fidelityCoveredMonths.has(`${ticker}|${payDate.slice(0, 7)}`)) continue;
       events.push({
         date: payDate,
         exDate,
@@ -685,6 +715,7 @@ export default async function handler(req, res) {
       historyUnavailableTickers,
       payDatesWarm: allWarm,
       previousMonthCoverage: previousMonthCoverage(),
+      coverage: sourceCoverage,
       payDatesSource: process.env.POLYGON_API_KEY ? 'polygon' : 'none',
     },
   };
@@ -696,7 +727,7 @@ export default async function handler(req, res) {
   // until-market-close TTL; partial results get a short TTL so the next request still
   // warms a few more cold tickers instead of being stuck stale.
   if (key) {
-    const complete = allWarm && payDateUncertainSkipped === 0 && historyUnavailableTickers === 0;
+    const complete = allWarm && historyUnavailableTickers === 0;
     const ttl = complete ? secondsUntilNextMarketClose() : PARTIAL_CACHE_TTL_SECONDS;
     await redis.set(key, JSON.stringify(result), 'EX', ttl).catch(() => {});
   }

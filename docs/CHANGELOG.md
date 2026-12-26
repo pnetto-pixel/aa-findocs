@@ -2,6 +2,13 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.35.5 · 26 de dezembro de 2026
+
+- O aviso de histórico incompleto em Dividends aparece só quando uma fonte falha ou um pagamento antigo está sem data. O ícone de informação lista os ativos e pagamentos.
+- Um crédito importado da Fidelity substitui um único pagamento estimado. O segundo pagamento do mesmo mês continua no histórico.
+- Compras feitas na data ex deixam de contar para o dividendo, e vendas nessa data mantêm o direito.
+- Dividendos anunciados depois do cache semanal têm a data de pagamento consultada na hora.
+
 ## v1.35.4 · 25 de dezembro de 2026
 
 - Preserva dividendos históricos já identificados quando as fontes externas ficam indisponíveis e indica quando o histórico pode estar incompleto.

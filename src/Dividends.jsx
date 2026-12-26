@@ -340,6 +340,33 @@ function KpiCard({ label, value, color, yoy, sub }) {
   );
 }
 
+// The line warns only about gaps. The popup names each ticker and payment.
+function DividendCoverage({ partial, coverage, valuesHidden }) {
+  const { failed = [], unknown = [], unconfirmed = [], awaiting = [] } = coverage || {};
+  if (!partial && !unknown.length && !awaiting.length) return null;
+  const payments = (rows) => (
+    <ul style={{ margin: "4px 0 12px", paddingLeft: 18 }}>
+      {rows.map((p) => (
+        <li key={`${p.ticker}|${p.exDate}`}>
+          {p.ticker} · ex-date {p.exDate} · about {fmtUSD(p.amountPerShare * p.qty, valuesHidden)}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 4, marginBottom: 12, color: partial ? T.gold : T.textDim, fontFamily: FONT_MONO, fontSize: 12 }}>
+      <span role={partial ? "status" : undefined}>{partial ? "Dividend history may be incomplete." : "Dividend coverage"}</span>
+      <InfoHelp title="Dividend coverage">
+        {unconfirmed.length > 0 && <><strong>Not in totals, pay date unconfirmed</strong>{payments(unconfirmed)}</>}
+        {failed.length > 0 && <><strong>Source did not answer</strong><p style={{ margin: "4px 0 12px" }}>{failed.join(", ")}. Saved payments are still included. Refresh later.</p></>}
+        {awaiting.length > 0 && <><strong>Recent, awaiting payment</strong>{payments(awaiting)}</>}
+        {unknown.length > 0 && <><strong>No dividend source</strong><p style={{ margin: "4px 0 12px" }}>{unknown.join(", ")}. Only imported payments are counted.</p></>}
+        {!failed.length && !unconfirmed.length && !awaiting.length && !unknown.length && <p style={{ margin: 0 }}>The latest update did not finish. Refresh to try again.</p>}
+      </InfoHelp>
+    </div>
+  );
+}
+
 // ── Asset class grouping helper ───────────────────────────────────────────────
 
 // Returns an array of group objects for collapsible class-mode rendering.
@@ -1692,6 +1719,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
   const [state, setState] = useState("loading"); // loading | done | error
   const [error, setError] = useState(null);
   const [partialHistory, setPartialHistory] = useState(false);
+  const [coverage, setCoverage] = useState(null);
 
   const [groupBy, setGroupBy] = useState("Month");
   const [selectedYears, setSelectedYears] = useState(new Set());
@@ -1715,6 +1743,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
         setEvents(Array.isArray(data.events) ? data.events : []);
         setForeignTax(Array.isArray(data.foreignTax) ? data.foreignTax : []);
         setPartialHistory(data.meta?.historyUnavailableTickers > 0 || data.meta?.payDateUncertainSkipped > 0);
+        setCoverage(data.meta?.coverage || null);
         setState("done");
       }
       try {
@@ -1882,11 +1911,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
 
             {state === "done" && (
               <>
-                {partialHistory && (
-                  <p role="status" style={{ color: T.gold, fontFamily: FONT_MONO, fontSize: 12, marginTop: 0 }}>
-                    Dividend history may be incomplete.
-                  </p>
-                )}
+                <DividendCoverage partial={partialHistory} coverage={coverage} valuesHidden={valuesHidden} />
                 {/* Current month anchor + M/M and Y/Y comparisons */}
                 {(selectedYears.size === 0 || selectedYears.has(String(new Date().getFullYear()))) && (
                   <div style={{ marginBottom: 20 }}>
