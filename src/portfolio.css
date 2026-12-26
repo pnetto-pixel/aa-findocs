@@ -28,12 +28,11 @@
   .account-tools {flex-wrap:wrap;align-items:center; justify-content:end}
   .account-tools button {min-width:44px;min-height:44px;justify-content:center}
   .mobile-nav {position:fixed;z-index:50;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) 44px; padding:2px env(safe-area-inset-right) calc(3px + env(safe-area-inset-bottom)) env(safe-area-inset-left);background:#13161b;border-top:1px solid #313741}
-  .mobile-nav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:60px;padding:4px 1px;background:none;border:0;color:#a3a9b2;font:600 clamp(10px,2.5vw,13px) 'Manrope',Arial,sans-serif;min-width:0}
+  .mobile-nav button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:60px;padding:4px 1px;background:none;border:0;color:#a3a9b2;font:600 clamp(11px,2.5vw,13px) 'Manrope',Arial,sans-serif;min-width:0}
   .mobile-nav svg {flex:none}
   .mobile-nav .tab-caption {max-width:100%;line-height:1.15;overflow-wrap:anywhere}
   .mobile-nav [aria-current],.more-list [aria-current] {color:#e0bd78;background:#c9a9610c;box-shadow:inset 0 2px #c9a961}
   .panel {padding:12px}
-  .app-shell [style*="font-size: 9px"] {font-size:11px!important}
   html {scroll-padding-bottom:100px}
 }
 @media(max-width:460px){
@@ -73,7 +72,7 @@
 .transaction-actions button:disabled,.backup-action:disabled {opacity:.5;cursor:default}
 @media(max-width:475px) {
   .transaction-actions {gap:5px}
-  .transaction-actions button {flex:1 0 auto;padding:8px 4px;gap:4px;letter-spacing:.06em;font-size:clamp(10px,2.8vw,11px)}
+  .transaction-actions button {flex:1 0 auto;padding:8px 4px;gap:4px;letter-spacing:.06em;font-size:11px}
 }
 .backup {margin-top:18px;font:14px/1.55 'Manrope',system-ui,sans-serif;color:#ece8e0}
 .backup-heading {
@@ -162,3 +161,11 @@
 
 .account-tools button svg {width:16px;height:16px}
 .account-tools > button:not(.refresh-all) {min-width:44px;justify-content:center}
+
+/* A checkbox keeps its size, and its label takes the taps around it. */
+.check-hit {position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;margin:-12px;vertical-align:middle;cursor:pointer}
+/* Small buttons keep their drawing and accept taps in an area up to 44px. */
+@media (max-width:820px), (pointer:coarse) {
+  :where(button) {position:relative}
+  button::after {content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+}

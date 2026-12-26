@@ -2,6 +2,12 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.36.1 · 26 de dezembro de 2026
+
+- Nenhum texto do app tem menos de 11 px.
+- Botões pequenos, ícones de informação e caixas de seleção de transações aceitam o toque em uma área maior, sem mudar o desenho.
+- As fontes vêm junto com o app, sem depender do Google Fonts.
+
 ## v1.36.0 · 26 de dezembro de 2026
 
 - Holdings mostra a variação do dia em dólares e em porcentagem abaixo do total. O ícone de informação explica o que entra na conta.

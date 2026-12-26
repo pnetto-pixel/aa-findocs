@@ -86,7 +86,7 @@ function Tile(props) {
         </text>
       )}
       {showPct && (
-        <text x={x + 7} y={y + 31} fill={T.text} fontSize={9} fontFamily={FONT_MONO} opacity={0.75}>
+        <text x={x + 7} y={y + 31} fill={T.text} fontSize={11} fontFamily={FONT_MONO} opacity={0.75}>
           {dayPct > 0 ? "+" : ""}
           {dayPct.toFixed(2)}%
         </text>

@@ -202,3 +202,29 @@ test("Holdings shows the day change in dollars and colors Delta by side",async({
   await expect(day).toHaveText("$ •••• (+7.14%)");
   expect(state.errors).toEqual([]);
 });
+
+test("phone text is readable, small controls take nearby taps and fonts are local",async({page})=>{
+  const state=await openApp(page,{holdings:[holding],transactions:[trade]});
+  const tooSmall=()=>page.evaluate(()=>[...document.querySelectorAll("body *")].filter(e=>
+    e.offsetParent&&[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim())&&parseFloat(getComputedStyle(e).fontSize)<11).map(e=>e.textContent));
+  for(const view of ["Holdings","Dividends","Performance","Transactions","Contributions"]){
+    await button(page,view).click();
+    await page.waitForTimeout(300);
+    expect(await tooSmall()).toEqual([]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+  }
+  await button(page,"Transactions").click();
+  const box=page.getByRole("checkbox",{name:"Select AAA 2026-03-16"});
+  const r=await box.boundingBox();
+  await page.mouse.click(r.x+r.width/2,r.y-10);
+  await expect(box).toBeChecked();
+  const info=button(page,"Net purchases information");
+  const i=await info.boundingBox();
+  await page.mouse.click(i.x+i.width/2,i.y-6);
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(await page.evaluate(async()=>{
+    await document.fonts.ready;
+    return ["Fraunces","Manrope","JetBrains Mono"].map(f=>[...document.fonts].some(x=>x.family.replace(/["']/g,"")===f&&x.status==="loaded"));
+  })).toEqual([true,true,true]);
+  expect(state.errors).toEqual([]);
+});

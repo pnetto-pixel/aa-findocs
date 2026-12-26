@@ -1,5 +1,14 @@
 # CONTEXT.md — aa-findocs
 
+## v1.36.1 · Leitura e toque no iPhone
+
+- Tamanho mínimo de texto: 11 px. Um teste de navegador percorre cinco telas.
+- A área de toque dos botões vem de `button::after` em `portfolio.css`. Não usar
+  `::after` em um botão para desenho sem rever essa regra.
+- Safari não desenha pseudo-elementos em caixas de seleção. Envolver a caixa em
+  `<label className="check-hit">`.
+- Fontes em `src/fonts.css`, com os arquivos dos pacotes `@fontsource-variable`.
+
 ## v1.36.0 · Variação do dia e cores do Delta
 
 - `dayChange` em `src/lib/holdingsAllocation.js` é a única fonte da variação do dia: total,

@@ -305,7 +305,7 @@ function KpiCard({ label, value, color, yoy, sub }) {
       <div
         style={{
           fontFamily: FONT_MONO,
-          fontSize: 10,
+          fontSize: 11,
           letterSpacing: "0.16em",
           textTransform: "uppercase",
           color: T.textDim,
@@ -332,7 +332,7 @@ function KpiCard({ label, value, color, yoy, sub }) {
         </div>
       )}
       {sub && (
-        <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, marginTop: 6 }}>
+        <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, marginTop: 6 }}>
           {sub}
         </div>
       )}
@@ -524,7 +524,7 @@ function ScrollHintTable({ children, style, leftFadeOffset = 0, fadeBg = T.card 
             display: "flex",
             alignItems: "center",
             fontFamily: FONT_MONO,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: "0.1em",
             textTransform: "uppercase",
             color: T.textDim,
@@ -633,7 +633,7 @@ function PositionDividendsTable({ rows, transactions, valuesHidden, open, onTogg
 
   const thBase = {
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.12em",
     textTransform: "uppercase",
     fontWeight: 500,
@@ -930,7 +930,7 @@ function DividendsMonthlyMap({ events, valuesHidden, open, onToggle }) {
 
   const thStyle = {
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.1em",
     textTransform: "uppercase",
     fontWeight: 500,
@@ -1223,7 +1223,7 @@ function YearVsYearTable({ events, transactions, valuesHidden, open, onToggle })
 
   const thStyle = {
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.12em",
     textTransform: "uppercase",
     fontWeight: 500,
@@ -1485,7 +1485,7 @@ function YearVsYearTable({ events, transactions, valuesHidden, open, onToggle })
                 </ScrollHintTable>
               )}
 
-              <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, padding: "10px 16px 14px", letterSpacing: "0.04em" }}>
+              <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, padding: "10px 16px 14px", letterSpacing: "0.04em" }}>
                 {curYear} vs {priorYear} · {monthLabel}. Δ = CY minus PY.
               </div>
             </>
@@ -1577,7 +1577,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
 
   const thBase = {
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.12em",
     textTransform: "uppercase",
     fontWeight: 500,
@@ -1619,7 +1619,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
       <button onClick={onToggle} style={cardHeaderStyle(open)}>
         <CardTitle icon={<Receipt size={14} strokeWidth={2} />}>Dividend History</CardTitle>
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, letterSpacing: "0.06em" }}>
+          <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, letterSpacing: "0.06em" }}>
             {visible.length !== events.length ? `${visible.length} / ${events.length}` : `${events.length}`} payment{events.length === 1 ? "" : "s"}
           </span>
           <ChevronDown size={16} style={{ color: T.textDim, transform: open ? "rotate(180deg)" : "none", transition: "transform 0.2s" }} />
@@ -1660,7 +1660,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
                 <tbody>
                   {/* TOTAL row — sums only visible (filtered) rows */}
                   <tr style={{ background: "rgba(201,169,97,0.06)" }}>
-                    <td style={{ ...tdBase, textAlign: "left", color: T.gold, fontWeight: 700, fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase" }}>Total</td>
+                    <td style={{ ...tdBase, textAlign: "left", color: T.gold, fontWeight: 700, fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase" }}>Total</td>
                     <td style={{ ...tdBase, textAlign: "left", color: T.textFaint }}>{visible.length} rows</td>
                     <td style={tdBase}>—</td>
                     <td style={tdBase}>—</td>
@@ -1674,7 +1674,7 @@ function DividendHistoryTable({ events, valuesHidden, open, onToggle }) {
                       <td style={{ ...tdBase, textAlign: "left", color: T.gold, fontWeight: 600, letterSpacing: "0.06em" }}>
                         {e.ticker}
                         {isTax && (
-                          <span style={{ fontFamily: FONT_MONO, fontSize: 8, color: T.red, marginLeft: 6, letterSpacing: "0.1em", border: "1px solid rgba(232,140,140,0.4)", borderRadius: 3, padding: "1px 4px", verticalAlign: "middle" }}>TAX</span>
+                          <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.red, marginLeft: 6, letterSpacing: "0.1em", border: "1px solid rgba(232,140,140,0.4)", borderRadius: 3, padding: "1px 4px", verticalAlign: "middle" }}>TAX</span>
                         )}
                       </td>
                       <td style={tdBase}>{isTax ? "—" : fmtPerShare(e.amountPerShare, valuesHidden)}</td>
@@ -1887,7 +1887,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
           <CardTitle icon={<TrendingUp size={14} strokeWidth={2} />}>Income History</CardTitle>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {state === "loading" && (
-              <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, letterSpacing: "0.06em" }}>
+              <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, letterSpacing: "0.06em" }}>
                 Loading…
               </span>
             )}
@@ -1932,7 +1932,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
                         <div
                           style={{
                             fontFamily: FONT_MONO,
-                            fontSize: 10,
+                            fontSize: 11,
                             letterSpacing: "0.16em",
                             textTransform: "uppercase",
                             color: T.gold,
@@ -1956,7 +1956,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
                       <div
                         style={{
                           fontFamily: FONT_MONO,
-                          fontSize: 10,
+                          fontSize: 11,
                           color: T.textFaint,
                           textAlign: "right",
                           paddingBottom: 3,
@@ -2016,7 +2016,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
                             <span
                               style={{
                                 fontFamily: FONT_MONO,
-                                fontSize: 9,
+                                fontSize: 11,
                                 color: T.textFaint,
                                 textAlign: "right",
                               }}
@@ -2027,7 +2027,7 @@ export default function DividendsView({ auth, onAuthFail, valuesHidden }) {
                           <div
                             style={{
                               fontFamily: FONT_MONO,
-                              fontSize: 9,
+                              fontSize: 11,
                               lineHeight: 1.35,
                               letterSpacing: "0.08em",
                               textTransform: "uppercase",

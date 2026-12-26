@@ -489,7 +489,7 @@ function KpiCard({ label, value, color }) {
       <div
         style={{
           fontFamily: FONT_MONO,
-          fontSize: 10,
+          fontSize: 11,
           letterSpacing: "0.16em",
           textTransform: "uppercase",
           color: T.textDim,
@@ -680,7 +680,7 @@ function ScrollHintTable({ children, style, leftFadeOffset = 0, fadeBg = T.card 
             display: "flex",
             alignItems: "center",
             fontFamily: FONT_MONO,
-            fontSize: 10,
+            fontSize: 11,
             letterSpacing: "0.1em",
             textTransform: "uppercase",
             color: T.textDim,
@@ -789,7 +789,7 @@ function PositionPerformanceTable({ rows, valuesHidden, open, onToggle }) {
 
   const thBase = {
     fontFamily: FONT_MONO,
-    fontSize: 10,
+    fontSize: 11,
     letterSpacing: "0.12em",
     textTransform: "uppercase",
     fontWeight: 500,
@@ -1065,7 +1065,7 @@ function SegmentedToggle({ options, value, onChange }) {
             onClick={() => onChange(opt.value)}
             style={{
               fontFamily: FONT_MONO,
-              fontSize: 10,
+              fontSize: 11,
               letterSpacing: "0.06em",
               padding: "5px 10px",
               border: `1px solid ${active ? T.gold : T.border}`,
@@ -1422,7 +1422,7 @@ function CompositionCard({
                       domain={["dataMin", "dataMax"]}
                       ticks={xAxis.ticks}
                       tickFormatter={xAxis.tickFormatter}
-                      tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                      tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                       tickLine={false}
                       axisLine={{ stroke: T.border }}
                       angle={-45}
@@ -1433,7 +1433,7 @@ function CompositionCard({
                       hide={chartStyle === "river"}
                       domain={chartStyle === "river" ? ["dataMin", "dataMax"] : [0, 1]}
                       tickFormatter={(v) => `${Math.round(v * 100)}%`}
-                      tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                      tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                       tickLine={false}
                       axisLine={false}
                       width={40}
@@ -2256,7 +2256,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
           </span>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             {perfLoading && (
-              <span style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, letterSpacing: "0.06em" }}>
+              <span style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, letterSpacing: "0.06em" }}>
                 Loading…
               </span>
             )}
@@ -2351,7 +2351,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   {dellExcluded ? "DELL: Off" : "DELL: On"}
                 </button>
                 {dellExcluded && (
-                  <span role="status" style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textDim }}>
+                  <span role="status" style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textDim }}>
                     DELL excluded from all cards
                   </span>
                 )}
@@ -2555,7 +2555,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                   <div
                     style={{
                       fontFamily: FONT_MONO,
-                      fontSize: 10,
+                      fontSize: 11,
                       letterSpacing: "0.16em",
                       textTransform: "uppercase",
                       color: T.textDim,
@@ -2575,7 +2575,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                         domain={["dataMin", "dataMax"]}
                         ticks={xAxis.ticks}
                         tickFormatter={xAxis.tickFormatter}
-                        tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                        tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                         tickLine={false}
                         axisLine={{ stroke: T.border }}
                         angle={-45}
@@ -2585,7 +2585,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                       {pctMode ? (
                         <YAxis
                           tickFormatter={(v) => `${v > 0 ? "+" : ""}${v.toFixed(0)}%`}
-                          tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                          tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                           tickLine={false}
                           axisLine={false}
                           width={52}
@@ -2593,7 +2593,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                       ) : (
                         <YAxis
                           tickFormatter={valuesHidden ? () => "" : fmtUSDAxis}
-                          tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                          tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                           tickLine={false}
                           axisLine={false}
                           width={valuesHidden ? 16 : 64}
@@ -2760,12 +2760,12 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                 />
               </div>
               {riskStats.mdd && riskStats.mdd.ddPct < 0 && (
-                <div style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.textFaint, marginBottom: 16, letterSpacing: "0.04em" }}>
+                <div style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.textFaint, marginBottom: 16, letterSpacing: "0.04em" }}>
                   Deepest drawdown: {fmtDateLabel(riskStats.mdd.peakDate)} → {fmtDateLabel(riskStats.mdd.troughDate)}
                 </div>
               )}
               <div style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
-                <div style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase", color: T.textDim, marginBottom: 8, paddingLeft: 8 }}>
+                <div style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase", color: T.textDim, marginBottom: 8, paddingLeft: 8 }}>
                   Underwater — % Below Peak
                 </div>
                 <ResponsiveContainer width="100%" height={200}>
@@ -2778,7 +2778,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                       domain={["dataMin", "dataMax"]}
                       ticks={uwXAxis.ticks}
                       tickFormatter={uwXAxis.tickFormatter}
-                      tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                      tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                       tickLine={false}
                       axisLine={{ stroke: T.border }}
                       angle={-45}
@@ -2787,7 +2787,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                     />
                     <YAxis
                       tickFormatter={(v) => `${v.toFixed(0)}%`}
-                      tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                      tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                       tickLine={false}
                       axisLine={false}
                       width={44}
@@ -2843,15 +2843,15 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                 <table style={{ borderCollapse: "collapse", width: "100%", minWidth: 720 }}>
                   <thead>
                     <tr>
-                      <th style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.12em", textTransform: "uppercase", color: T.textDim, padding: "6px 10px", textAlign: "left", borderBottom: `1px solid ${T.border}` }}>
+                      <th style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: T.textDim, padding: "6px 10px", textAlign: "left", borderBottom: `1px solid ${T.border}` }}>
                         Year
                       </th>
                       {MONTH_LABELS.map((m) => (
-                        <th key={m} style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: T.textDim, padding: "6px 6px", textAlign: "right", borderBottom: `1px solid ${T.border}` }}>
+                        <th key={m} style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: T.textDim, padding: "6px 6px", textAlign: "right", borderBottom: `1px solid ${T.border}` }}>
                           {m}
                         </th>
                       ))}
-                      <th style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: T.gold, padding: "6px 10px", textAlign: "right", borderBottom: `1px solid ${T.border}` }}>
+                      <th style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: T.gold, padding: "6px 10px", textAlign: "right", borderBottom: `1px solid ${T.border}` }}>
                         YTD
                       </th>
                     </tr>
@@ -2869,7 +2869,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                             return (
                               <td
                                 key={i}
-                                style={{ fontFamily: FONT_MONO, fontSize: 10, color: T.text, padding: "6px 6px", textAlign: "right", background: heatColor(r), borderBottom: `1px solid ${T.borderSoft}` }}
+                                style={{ fontFamily: FONT_MONO, fontSize: 11, color: T.text, padding: "6px 6px", textAlign: "right", background: heatColor(r), borderBottom: `1px solid ${T.borderSoft}` }}
                               >
                                 {r == null ? "" : r.toFixed(1)}
                               </td>
@@ -2911,7 +2911,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                 <div role="status" style={{ color: T.gold, fontSize: 12 }}>Invested is pending historical FX.</div>}
               <PeriodPills value={investedPeriod} onChange={setInvestedPeriod} />
               <div style={{ background: T.cardElev, border: `1px solid ${T.borderSoft}`, borderRadius: 4, padding: "20px 8px 8px" }}>
-                <div style={{ fontFamily: FONT_MONO, fontSize: 10, letterSpacing: "0.16em", textTransform: "uppercase", color: T.textDim, marginBottom: 8, paddingLeft: 8 }}>
+                <div style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: "0.16em", textTransform: "uppercase", color: T.textDim, marginBottom: 8, paddingLeft: 8 }}>
                   Portfolio Value vs Capital Invested
                 </div>
                 <ResponsiveContainer width="100%" height={280}>
@@ -2924,7 +2924,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                       domain={["dataMin", "dataMax"]}
                       ticks={investedXAxis.ticks}
                       tickFormatter={investedXAxis.tickFormatter}
-                      tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                      tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                       tickLine={false}
                       axisLine={{ stroke: T.border }}
                       angle={-45}
@@ -2933,7 +2933,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                     />
                     <YAxis
                       tickFormatter={valuesHidden ? () => "" : fmtUSDAxis}
-                      tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                      tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                       tickLine={false}
                       axisLine={false}
                       width={valuesHidden ? 16 : 64}
@@ -3010,7 +3010,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                       <CartesianGrid strokeDasharray="3 3" stroke={T.border} vertical={false} />
                       <XAxis
                         dataKey="month"
-                        tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                        tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                         tickLine={false}
                         axisLine={{ stroke: T.border }}
                         angle={-45}
@@ -3019,7 +3019,7 @@ export default function PerformanceView({ auth, onAuthFail, valuesHidden, holdin
                       />
                       <YAxis
                         tickFormatter={valuesHidden ? () => "" : fmtUSDAxis}
-                        tick={{ fontFamily: FONT_MONO, fontSize: 10, fill: T.textFaint }}
+                        tick={{ fontFamily: FONT_MONO, fontSize: 11, fill: T.textFaint }}
                         tickLine={false}
                         axisLine={false}
                         width={valuesHidden ? 16 : 64}

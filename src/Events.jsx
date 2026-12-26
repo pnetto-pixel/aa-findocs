@@ -198,7 +198,7 @@ function TypeBadge({ type }) {
     <span
       style={{
         fontFamily: FONT_MONO,
-        fontSize: 9,
+        fontSize: 11,
         letterSpacing: "0.14em",
         textTransform: "uppercase",
         color,
@@ -222,7 +222,7 @@ function BeatMissPill({ label, color }) {
     <span
       style={{
         fontFamily: FONT_MONO,
-        fontSize: 9,
+        fontSize: 11,
         letterSpacing: "0.1em",
         textTransform: "uppercase",
         color,
@@ -391,7 +391,7 @@ function GroupHeader({ label, collapsed, onToggle }) {
         cursor: "pointer",
         textAlign: "left",
         fontFamily: FONT_MONO,
-        fontSize: 10,
+        fontSize: 11,
         letterSpacing: "0.18em",
         textTransform: "uppercase",
         color: T.textFaint,
@@ -633,7 +633,7 @@ export default function EventsView({ auth, onAuthFail, valuesHidden }) {
             <div
               style={{
                 fontFamily: FONT_MONO,
-                fontSize: 10,
+                fontSize: 11,
                 color: T.textFaint,
                 marginTop: 20,
                 letterSpacing: "0.04em",

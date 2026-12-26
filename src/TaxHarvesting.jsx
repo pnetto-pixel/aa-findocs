@@ -12,7 +12,7 @@ const T = {
 const MONO = "'JetBrains Mono', monospace";
 const BODY = "'Manrope', sans-serif";
 const emptyButton = { background: "none", border: 0, color: "inherit", cursor: "pointer", font: "inherit", WebkitTapHighlightColor: "transparent" };
-const badgeStyle = { fontFamily: MONO, fontSize: 9, fontWeight: 600, letterSpacing: ".06em", padding: "3px 5px", borderRadius: 3, whiteSpace: "nowrap" };
+const badgeStyle = { fontFamily: MONO, fontSize: 11, fontWeight: 600, letterSpacing: ".06em", padding: "3px 5px", borderRadius: 3, whiteSpace: "nowrap" };
 
 function money(value, currency, hidden, signed = false) {
   if (hidden) return "••••";
@@ -36,8 +36,8 @@ export function TaxLotList({ lots = [], valuesHidden = false, compact = false })
   const [expanded, setExpanded] = useState(null);
   if (!lots.length) return <div style={{ color: T.textDim, fontSize: 11, padding: "10px 0" }}>No open lots.</div>;
   const sorted = [...lots].sort((a, b) => b.date.localeCompare(a.date));
-  return <div style={{ fontFamily: MONO, fontSize: 10, minWidth: 0, overflowX: "auto" }}>
-    {!compact && <div style={{ display: "grid", gridTemplateColumns: "minmax(76px,1fr) 40px minmax(132px,1fr)", gap: 12, color: T.textFaint, fontSize: 9, letterSpacing: ".08em", textTransform: "uppercase", padding: "8px 0", minWidth: 272 }}>
+  return <div style={{ fontFamily: MONO, fontSize: 11, minWidth: 0, overflowX: "auto" }}>
+    {!compact && <div style={{ display: "grid", gridTemplateColumns: "minmax(76px,1fr) 40px minmax(132px,1fr)", gap: 12, color: T.textFaint, fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", padding: "8px 0", minWidth: 272 }}>
       <span>Lot date</span><span style={{ textAlign: "center" }}>Qty</span><span style={{ textAlign: "right" }}>Gain / Loss</span>
     </div>}
     {sorted.map(lot => {
@@ -47,14 +47,14 @@ export function TaxLotList({ lots = [], valuesHidden = false, compact = false })
       return <div key={lot.buyId} style={{ borderTop: `1px solid ${T.borderSoft}`, minWidth: compact ? 0 : 272 }}>
         <button type="button" aria-expanded={open} aria-label={`Lot ${lot.ticker} ${lot.date}, cost details`} onClick={() => setExpanded(open ? null : lot.buyId)}
           style={{ ...emptyButton, width: "100%", display: "grid", gridTemplateColumns: compact ? "minmax(0,1fr)" : "minmax(76px,1fr) 40px minmax(132px,1fr)", gap: compact ? 3 : 12, alignItems: "center", padding: "7px 0", textAlign: "left", minHeight: 36 }}>
-          <span style={{ color: T.textDim, fontSize: 10, whiteSpace: "nowrap" }}>{lot.date}</span>
+          <span style={{ color: T.textDim, fontSize: 11, whiteSpace: "nowrap" }}>{lot.date}</span>
           <span style={{ color: T.text, textAlign: compact ? "left" : "center", overflowWrap: "anywhere" }}>{compact ? "Qty " : ""}{valuesHidden ? "••••" : quantity(lot.qty)}</span>
           <span style={{ color, display: "inline-flex", alignItems: "baseline", justifyContent: compact ? "flex-start" : "flex-end", gap: 6, whiteSpace: "nowrap" }}>
             <span>{money(pnl, lot.currency, valuesHidden, true)}</span>
-            <span style={{ fontSize: 10 }}>{percent(lot.gainLossPct, valuesHidden)}</span>
+            <span style={{ fontSize: 11 }}>{percent(lot.gainLossPct, valuesHidden)}</span>
           </span>
         </button>
-        {open && <div style={{ padding: "0 0 10px", color: T.textDim, fontSize: 10, lineHeight: 1.7 }}>
+        {open && <div style={{ padding: "0 0 10px", color: T.textDim, fontSize: 11, lineHeight: 1.7 }}>
           Cost {money(lot.costPerShare, lot.currency, valuesHidden)} · Price {money(lot.currentPrice, lot.currency, valuesHidden)} <span style={{ color: T.textFaint }}>({lot.currency})</span>
           {lot.priorBuys?.length > 0 && <InfoHelp title="Purchase window">This ticker has a known purchase in the last 30 calendar days. The latest purchase leaves that window on {lot.clearDate}, if no new purchases occur. This is a risk flag, not a determination of deductible loss.</InfoHelp>}
         </div>}
@@ -66,7 +66,7 @@ export function TaxLotList({ lots = [], valuesHidden = false, compact = false })
 function CurrencyTotals({ totals, valuesHidden, color = T.red }) {
   const entries = Object.entries(totals || {}).filter(([, value]) => Number.isFinite(value) && value > 0);
   return <span style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: "2px 10px", color, fontFamily: MONO, fontSize: 12 }}>
-    {entries.length ? entries.map(([currency, total]) => <span key={currency}>{money(-total, currency, valuesHidden)} <span style={{ fontSize: 9, color: T.textDim }}>{currency}</span></span>) : <span style={{ color: T.textDim }}>{valuesHidden ? "••••" : "—"}</span>}
+    {entries.length ? entries.map(([currency, total]) => <span key={currency}>{money(-total, currency, valuesHidden)} <span style={{ fontSize: 11, color: T.textDim }}>{currency}</span></span>) : <span style={{ color: T.textDim }}>{valuesHidden ? "••••" : "—"}</span>}
   </span>;
 }
 
@@ -85,10 +85,10 @@ function HarvestGroup({ group, valuesHidden }) {
       {open ? <ChevronDown size={12} style={{ flexShrink: 0, color: T.textDim }} /> : <ChevronRight size={12} style={{ flexShrink: 0, color: T.textDim }} />}
       <span style={{ minWidth: 0, flex: 1, display: "flex", flexWrap: "wrap", alignItems: "baseline", gap: "2px 8px" }}>
         <strong style={{ fontSize: 12, color: T.text, overflowWrap: "anywhere" }}>{group.ticker}</strong>
-        <span style={{ color: T.textDim, fontSize: 10, whiteSpace: "nowrap" }}>{group.lots.length} {group.lots.length === 1 ? "lot" : "lots"}</span>
-        {group.restricted && lastBuy && <span style={{ color: T.textDim, fontSize: 10, whiteSpace: "nowrap" }}>· Last buy {lastBuyLabel}</span>}
+        <span style={{ color: T.textDim, fontSize: 11, whiteSpace: "nowrap" }}>{group.lots.length} {group.lots.length === 1 ? "lot" : "lots"}</span>
+        {group.restricted && lastBuy && <span style={{ color: T.textDim, fontSize: 11, whiteSpace: "nowrap" }}>· Last buy {lastBuyLabel}</span>}
       </span>
-      <span style={{ fontSize: 12, color: T.red, textAlign: "right", overflowWrap: "anywhere" }}>{money(-group.totalLoss, group.currency, valuesHidden)} <span style={{ fontSize: 9, color: T.textDim }}>{group.currency}</span></span>
+      <span style={{ fontSize: 12, color: T.red, textAlign: "right", overflowWrap: "anywhere" }}>{money(-group.totalLoss, group.currency, valuesHidden)} <span style={{ fontSize: 11, color: T.textDim }}>{group.currency}</span></span>
     </button>
     {open && <div id={id} style={{ padding: "0 0 8px" }}>
       <TaxLotList lots={group.lots} valuesHidden={valuesHidden} />
@@ -134,7 +134,7 @@ export function TaxHarvestingCard({ harvest, valuesHidden = false, onReviewTrans
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", padding: "12px 0" }}>
         <span style={{ fontFamily: BODY, fontSize: 11, color: T.textDim }}>{available.length} {available.length === 1 ? "asset" : "assets"} · {lotsCount} {lotsCount === 1 ? "lot" : "lots"}</span>
         <span style={{ textAlign: "right" }}>
-          <span style={{ display: "block", fontFamily: BODY, fontSize: 9, color: T.textDim, marginBottom: 4 }}>Potential loss</span>
+          <span style={{ display: "block", fontFamily: BODY, fontSize: 11, color: T.textDim, marginBottom: 4 }}>Potential loss</span>
           <CurrencyTotals totals={summary.totalsByCurrency} valuesHidden={valuesHidden} />
         </span>
       </div>
@@ -153,7 +153,7 @@ export function TaxHarvestingCard({ harvest, valuesHidden = false, onReviewTrans
         <div style={{ maxHeight: 220, overflowY: "auto", marginTop: 8 }} tabIndex={0} aria-label="Reasons some assets were not calculated">
           {Object.entries(issues).map(([reason, tickers]) => <div key={reason} style={{ padding: "8px 0" }}>
             <div style={{ color: T.text }}>{issueLabels[reason]?.[0] || "Lot history incomplete"}<InfoHelp title={issueLabels[reason]?.[0] || "Lot history incomplete"}>{issueLabels[reason]?.[1]}</InfoHelp></div>
-            <div style={{ color: T.textDim, fontFamily: MONO, fontSize: 10, lineHeight: 1.8, overflowWrap: "anywhere", margin: "4px 0" }}>{[...tickers].sort().join(" · ")}</div>
+            <div style={{ color: T.textDim, fontFamily: MONO, fontSize: 11, lineHeight: 1.8, overflowWrap: "anywhere", margin: "4px 0" }}>{[...tickers].sort().join(" · ")}</div>
           </div>)}
         </div>
         {onReviewTransactions && <button type="button" onClick={onReviewTransactions} style={{ ...emptyButton, fontSize: 11, color: T.gold, minHeight: 40, padding: "8px 0" }}>Open Transactions →</button>}
