@@ -122,7 +122,7 @@ export function TaxHarvestingCard({ harvest, valuesHidden = false, onReviewTrans
     "price": ["Current price unavailable", "Refresh prices in Holdings."],
   };
   const lotsCount = available.reduce((sum, group) => sum + group.lots.length, 0);
-  return <section style={{ marginTop: 18, background: T.card, border: `1px solid ${T.borderSoft}`, borderRadius: 4, color: T.text }}>
+  return <section className="surface" style={{ marginTop: 18, background: T.card, border: `1px solid ${T.borderSoft}`, borderRadius: 4, color: T.text }}>
     <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(v => !v)}
       style={{ ...emptyButton, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, width: "100%", padding: "14px 16px", textAlign: "left" }}>
       <span style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: MONO, fontSize: 11, letterSpacing: ".18em", textTransform: "uppercase", color: T.gold }}>

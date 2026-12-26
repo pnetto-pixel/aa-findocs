@@ -255,3 +255,24 @@ test("floating phone bars keep every control, follow the scroll and return focus
   await expect(page.getByRole("heading",{name:"Performance",exact:true})).toBeVisible();
   expect(state.errors).toEqual([]);
 });
+test("Holdings surfaces are rounded on phones only and keep every asset detail",async({page})=>{
+  const radius=async locator=>locator.evaluate(e=>getComputedStyle(e).borderTopLeftRadius);
+  await page.setViewportSize({width:390,height:820});
+  const state=await openApp(page,{holdings:[holding],transactions:[trade]});
+  const total=page.getByRole("region",{name:"Total Value"});
+  expect(await radius(total)).toBe("24px");
+  const map=button(page,"Portfolio Map");
+  await map.click();
+  await expect(map).toHaveAttribute("aria-expanded","true");
+  await expect(map).toHaveCSS("border-bottom-left-radius","0px");
+  await page.getByRole("button",{name:/^Holdings/}).filter({hasText:"1"}).click();
+  await page.getByRole("button",{name:"AAA",exact:true}).click();
+  const detail=page.locator(".holdings .inset").filter({hasText:"Refresh price"});
+  for(const text of ["Actual","Target","Delta","Position","Class","Refresh price","Lots","Gain / Loss"])
+    await expect(detail.getByText(text,{exact:false}).first()).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({width:1280,height:820});
+  expect(await radius(total)).toBe("4px");
+  expect(await radius(detail)).toBe("2px");
+  expect(state.errors).toEqual([]);
+});

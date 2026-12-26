@@ -3726,9 +3726,9 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           )}
 
           {activeView === "dashboard" && (
-          <>
+          <div className="holdings">
           {/* Total value card */}
-          <section
+          <section className="surface"
             aria-label={isExDell ? "Ex-DELL total value" : "Total Value"}
             style={{
               background: T.card,
@@ -3818,7 +3818,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               <div style={{ display: "block" }}>
                 {/* Allocation charts: Target vs Actual */}
                 {showAlloc && (
-                  <section
+                  <section className="surface"
                     style={{
                       background: T.card,
                       border: `1px solid ${T.borderSoft}`,
@@ -4017,7 +4017,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                   of main bundle). Sits right below the main holdings block,
                   above Filters & Sort (user request, jul/2026). */}
               <section style={{ marginTop: 18 }}>
-                <button
+                <button className="surface-head" aria-expanded={showTreemap}
                   onClick={() => setShowTreemap(!showTreemap)}
                   style={{
                     width: "100%",
@@ -4058,7 +4058,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
 
                 {showTreemap && (
                   <div
-                    className="card-enter"
+                    className="card-enter surface-body"
                     style={{
                       background: T.card,
                       border: `1px solid ${T.borderSoft}`,
@@ -4087,7 +4087,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
               </section>
 
               {/* Filters & Sort — own card */}
-              <section
+              <section className="surface"
                 style={{
                   marginTop: 18,
                   background: T.card,
@@ -4188,7 +4188,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     onToggle={() => setTrackedCollapsed(!trackedCollapsed)}
                   />
                   {!trackedCollapsed && (
-                    <div style={{ background: T.card, border: `1px solid ${T.borderSoft}`, borderRadius: 4 }}>
+                    <div className="surface" style={{ background: T.card, border: `1px solid ${T.borderSoft}`, borderRadius: 4 }}>
                       {filteredHoldings.map((h, i) => (
                         <div key={h.id} style={i > 0 ? { borderTop: `1px solid ${T.borderSoft}` } : {}}>
                           {h.type === "manual" ? (
@@ -4253,7 +4253,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 onToggle={() => setCashCollapsed(!cashCollapsed)}
               />
               {!cashCollapsed && (
-                <div style={{ background: T.card, border: `1px solid ${T.borderSoft}`, borderRadius: 4 }}>
+                <div className="surface" style={{ background: T.card, border: `1px solid ${T.borderSoft}`, borderRadius: 4 }}>
                   {cashAccounts.map((h, i) => (
                     <div key={h.id} style={i > 0 ? { borderTop: `1px solid ${T.borderSoft}` } : {}}>
                       <ManualHoldingRow
@@ -4293,7 +4293,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           {/* Rebalance Suggestion */}
           {displayHoldings.some((h) => h.target > 0) && (
             <section id="rebalance" style={{ marginTop: 18 }}>
-              <button
+              <button className="surface-head" aria-expanded={showRebalance}
                 onClick={() => setShowRebalance(!showRebalance)}
                 style={{
                   width: "100%",
@@ -4334,7 +4334,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
 
               {showRebalance && (
                 <div
-                  className="card-enter"
+                  className="card-enter surface-body"
                   style={{
                     background: T.card,
                     border: `1px solid ${T.borderSoft}`,
@@ -4378,7 +4378,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                     </div>
                   )}
                   {orders.length > 0 ? (
-                    <div style={{
+                    <div className="inset" style={{
                       display: "flex", flexDirection: "column", gap: 1, background: T.borderSoft,
                       border: `1px solid ${T.borderSoft}`, borderRadius: 2, overflow: "hidden",
                     }}>
@@ -4386,7 +4386,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                         warning={washWarnings[tickerKey(item.holding.ticker)]} lots={lossesByTicker[tickerKey(item.holding.ticker)] || []} />)}
                     </div>
                   ) : (!isDynamic || settings.phase === "ready") && (
-                    <div role="status" style={{
+                    <div className="inset" role="status" style={{
                       background: T.cardElev, borderRadius: 2, padding: "12px 14px", color: T.textDim, fontSize: 12,
                     }}>
                       {isDynamic
@@ -4395,7 +4395,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                           : "Nothing to buy — you're at or above target on every holding."}
                     </div>
                   )}
-                  {!isDynamic && !isExDell && Math.abs(totalTarget - 100) > 0.5 && <div style={{
+                  {!isDynamic && !isExDell && Math.abs(totalTarget - 100) > 0.5 && <div className="inset" style={{
                     marginTop: 12, padding: "8px 10px", fontSize: 11, color: T.gold,
                     background: "rgba(201, 169, 97, 0.06)", border: `1px solid ${T.goldDim}33`, borderRadius: 2,
                     display: "flex", alignItems: "center", gap: 6, fontFamily: FONT_MONO,
@@ -4413,7 +4413,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           <TaxHarvestingCard harvest={cardHarvest} valuesHidden={valuesHidden} onReviewTransactions={() => setActiveView("transactions")} />
 
           {/* Import Allocation Targets — moved out of Holdings card */}
-          <section
+          <section className="surface"
             style={{
               marginTop: 18,
               background: T.card,
@@ -4447,7 +4447,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
           </section>
 
           {/* Add manual asset section */}
-          <section
+          <section className="surface"
             style={{
               marginTop: 18,
               background: T.card,
@@ -4659,7 +4659,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
 
           {/* Manage Users — admin only */}
           {isAdmin && (
-            <section
+            <section className="surface"
               style={{
                 marginTop: 28,
                 background: T.card,
@@ -4879,7 +4879,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             />
           )}
 
-          </>
+          </div>
           )}
 
         </div>
@@ -5098,7 +5098,7 @@ function HoldingRow({
 
       {/* Inline accordion expansion */}
       {driftOpen && (
-        <div
+        <div className="inset"
           style={{
             background: T.cardElev,
             border: `1px solid ${T.border}`,
@@ -5206,7 +5206,7 @@ function HoldingRow({
 
       {/* Inline edit panel for qty + target */}
       {editing && (
-        <div
+        <div className="inset"
           style={{
             background: T.cardElev,
             border: `1px solid ${T.border}`,
@@ -5705,7 +5705,7 @@ function SectionLabel({ label, count, of, icon, collapsible, collapsed, onToggle
 
   if (collapsible) {
     return (
-      <button
+      <button className="section-label"
         onClick={onToggle}
         style={{
           ...baseStyle,
@@ -5950,7 +5950,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
 
       {/* Inline accordion expansion */}
       {driftOpen && (
-        <div
+        <div className="inset"
           style={{
             background: T.cardElev,
             border: `1px solid ${T.border}`,
@@ -6050,7 +6050,7 @@ function ManualHoldingRow({ holding, lots = [], lotsUncertain = false, usdBrlRat
 
       {/* Edit form (inline) */}
       {editing && (
-        <div
+        <div className="inset"
           style={{
             background: T.cardElev,
             border: `1px solid ${T.border}`,
@@ -6428,7 +6428,7 @@ function ChartLegend({ colorMap, targetSlices, actualSlices, dayChangeMap, legen
   const colMin = 38;
 
   return (
-    <div
+    <div className="inset"
       style={{
         background: T.cardElev,
         borderRadius: 2,
