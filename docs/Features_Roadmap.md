@@ -4,13 +4,12 @@ As entregas estão no [histórico de versões](CHANGELOG.md). O [contexto técni
 
 ## Auditoria de 26/12/2026
 
-- Sincronização diária da Fidelity com Vercel Schedules, protegida por `CRON_SECRET`, só para revisão.
-- `api/perf-history.js`: cache curto quando falta o preço de algum ticker.
-- Totais do mês em `src/Dividends.jsx` com a data local, incluindo a comparação com o ano anterior e a tabela por posição.
 - Textos de 8 e 10 px e alvos de toque pequenos. Fontes hospedadas no app.
 - Calendário de renda projetada para 12 meses.
-- Aprovação automática dos dividendos da Fidelity que batem com o esperado, depois da sincronização diária.
+- Aprovação automática dos dividendos da Fidelity que batem com o esperado.
 - Dividir `App.jsx` e `Transactions.jsx` e reunir as cores aos poucos, junto com outras mudanças.
+
+O usuário descartou a etapa de confiabilidade (sincronização diária da Fidelity, cache de preços incompletos e data UTC em Dividends). Não propor de novo sem pedido.
 
 O usuário confirmou em produção os dividendos da v1.35.5 e da v1.35.6: aviso ausente, sem duplicatas e STOR igual ao extrato.
 
