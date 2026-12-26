@@ -12,6 +12,11 @@ O usuário descartou a etapa de confiabilidade (sincronização diária da Fidel
 
 O usuário confirmou em produção os dividendos da v1.35.5 e da v1.35.6: aviso ausente, sem duplicatas e STOR igual ao extrato.
 
+## Vidro no celular
+
+- Validar a parte 1 (v1.37.0) no iPhone do usuário.
+- Parte 2: Holdings e detalhe do ativo. Parte 3: Performance. Comparar item por item com a tela atual antes de aplicar.
+
 ## Validações da série 1.35
 
 - Conferir na próxima sincronização autorizada as pendências com divergência de data, quantidade ou taxas antes de aprovar. A revisão mostra os campos extras que o SimpleFin fornecer ao tocar em uma operação. Os testes de conciliação usam dados fictícios.

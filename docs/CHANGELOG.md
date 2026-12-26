@@ -2,6 +2,13 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.37.0 · 26 de dezembro de 2026
+
+- No celular, a barra inferior e os botões do topo ficam em vidro translúcido, flutuando sobre a tela. Deslizar o dedo pela barra também troca de aba.
+- Os botões do topo acompanham a rolagem, com o nome da tela ao lado.
+- **More** abre um menu pequeno acima do botão, com Events e Planning.
+- Todos os controles e textos anteriores continuam presentes. O desktop não mudou.
+
 ## v1.36.1 · 26 de dezembro de 2026
 
 - Nenhum texto do app tem menos de 11 px.

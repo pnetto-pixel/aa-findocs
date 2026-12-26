@@ -1,5 +1,17 @@
 # CONTEXT.md — aa-findocs
 
+## v1.37.0 · Vidro no celular, parte 1
+
+- O usuário escolheu o nível de vidro **Balanced** e a entrega por partes. A parte 1 cobre a
+  barra inferior e o topo. Holdings, detalhe do ativo e Performance vêm depois.
+- Regra do usuário: nenhum elemento sai sem dizer onde a informação passa a ficar ou sem
+  perguntar antes. Mostrar sempre antes e depois.
+- O vidro é um `<span className="glass">` dentro do controle, porque `button::after` é a área
+  de toque. Só existe até 820 px. **Reduzir Transparência** usa fundo sólido.
+- O Safari não aplica filtros SVG em `backdrop-filter`. A distorção de lente da Apple fica de fora.
+- Até 820 px, `.masthead` usa `display: contents` para `.account-tools` ficar `sticky` na página toda.
+- Validar no iPhone: distância até a Dynamic Island e a barra de gestos, e fluidez da rolagem.
+
 ## v1.36.1 · Leitura e toque no iPhone
 
 - Tamanho mínimo de texto: 11 px. Um teste de navegador percorre cinco telas.

@@ -16,7 +16,7 @@ import { apiFetch, invalidateLedger } from "./lib/apiClient.js";
 import { useSession, matchingLegacyCopy } from "./lib/useSession.js";
 import { usePositionSave } from "./lib/usePositionSave.js";
 import { useHistoricalFx } from "./lib/useHistoricalFx.js";
-import { valuationCoverage, MobileNav, SaveWarning } from "./PortfolioControls.jsx";
+import { valuationCoverage, MobileNav, SaveWarning, TopBar } from "./PortfolioControls.jsx";
 import "./fonts.css";
 import "./portfolio.css";
 const TransactionsView = lazy(() => import("./Transactions.jsx"));
@@ -1329,6 +1329,8 @@ export default function App() {
 function PortfolioTracker({ auth, onLogout, onAuthFail }) {
   // Keep navigation in one place to guard pending edits.
   const [activeView, navigate] = useState("dashboard");
+  const viewTitle = { performance: "Performance", dividends: "Dividends", events: "Events", transactions: "Transactions",
+    aporte: "Contributions", planning: "Planning" }[activeView] || "Holdings";
   const planDirty = useRef(false);
   function setActiveView(next) {
     if (activeView===next) return;
@@ -3389,20 +3391,22 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
             </div>
           )}
           {/* Masthead */}
-          <header style={{ marginBottom: 28 }}>
-            <div
+          <header className="masthead" style={{ marginBottom: 28 }}>
+            <div className="masthead-row"
               style={{
                 display: "flex",
                 justifyContent: "flex-end",
                 marginBottom: 4,
               }}
             >
+              <TopBar title={viewTitle} />
               <div className="account-tools" style={{ display:"flex", gap:6 }}>
+                <span className="glass" aria-hidden="true" />
                 {/* App version (package.json "version", format v0.0.0),
                     injected by Vite at build time. Bump the version on every
                     deploy so this number always identifies what's live —
                     see docs/CONTEXT.md "Versionamento". */}
-                <span
+                <span className="app-version"
                   title="App version — bumped on every deploy"
                   style={{
                     alignSelf: "center",
@@ -3468,7 +3472,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 >
                   <Bell size={11} />
                   {alertBadgeCount > 0 && (
-                    <span
+                    <span className="alert-badge"
                       style={{
                         position: "absolute",
                         top: -6,
@@ -3547,17 +3551,7 @@ function PortfolioTracker({ auth, onLogout, onAuthFail }) {
                 fontStyle: "italic",
               }}
             >
-              {activeView==="planning" ? "Planning" : activeView === "transactions"
-                ? "Transactions"
-                : activeView === "performance"
-                ? "Performance"
-                : activeView === "dividends"
-                ? "Dividends"
-                : activeView === "events"
-                ? "Events"
-                : activeView === "aporte"
-                ? "Contributions"
-                : "Holdings"}
+              {viewTitle}
             </h1>
             {/* View switcher */}
             <div className="desktop-tabs"
