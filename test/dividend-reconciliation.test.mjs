@@ -39,7 +39,7 @@ test('endpoint JPM 31-Oct / 2-Nov returns one actual credit; futures and unrelat
  globalThis.fetch=async url=>{assert.match(url,/query2.finance.yahoo.com/);return {ok:true,json:async()=>({chart:{result:[{events:{dividends:{one:{date:Date.parse('2026-10-01T12:00:00Z')/1000,amount:1.5}}}}]}})}};
  const request=async(todayISO,bondIncome)=>{let status,body;await handler({method:'POST',body:{transactions:[{id:'buy',ticker:'JPM',side:'buy',date:'2020-01-01',qty:10,assetClass:'Stocks'}],bondIncome,todayISO}},{status(s){status=s;return this},json(b){body=b;return this}});assert.equal(status,200);return body};
  const income=[{kind:'dividend',date:'2026-11-02',ticker:'JPM',amount:15,source:'simplefin'}];
- const result=await request('2026-11-02',income);assert.equal(result.events.length,1);assert.equal(result.events[0].source,'fidelity');assert.equal(result.events[0].date,'2026-11-02');assert.equal(result.events[0].totalReceived,15);assert.equal(result.meta.crossMonthPaymentsReconciled,1);assert.match(writes.at(-1)[0],/:dividends:v18:/);
+ const result=await request('2026-11-02',income);assert.equal(result.events.length,1);assert.equal(result.events[0].source,'fidelity');assert.equal(result.events[0].date,'2026-11-02');assert.equal(result.events[0].totalReceived,15);assert.equal(result.meta.crossMonthPaymentsReconciled,1);assert.match(writes.at(-1)[0],/:dividends:v19:/);
  const prior=await request('2026-10-31',income);assert.equal(prior.events.length,1);assert.equal(prior.events[0].date,'2026-10-31');assert.equal(prior.events[0].source,'api');
  const different=await request('2026-11-02',[{...income[0],amount:30}]);assert.equal(different.events.length,2);
 });
@@ -211,4 +211,16 @@ test('a dividend newer than the weekly pay-date cache is looked up at once', asy
  assert.equal(fresh.calls.polygon,1);
  assert.deepEqual(fresh.events.map(e=>e.date),['2026-09-10','2026-12-10']);
  assert.deepEqual(fresh.meta.coverage,none);
+});
+
+test('known public payments cover a delisted ticker and missing pay dates', async () => {
+ const gone = {ok:false,status:404};
+ const stor = await dividendRequest({ticker:'STOR',yahoo:gone,trades:[{ticker:'STOR',side:'buy',date:'2021-06-28',qty:100,assetClass:'Real Estate'}]});
+ assert.deepEqual(stor.events.map(e=>[e.date,e.totalReceived]),[['2021-07-15',36],['2021-10-15',38.5],['2022-01-18',38.5],['2022-04-15',38.5],['2022-07-15',38.5],['2022-10-17',41]]);
+ assert.deepEqual(stor.meta.coverage,none);
+ const late = await dividendRequest({ticker:'STOR',yahoo:gone,trades:[{ticker:'STOR',side:'buy',date:'2022-09-29',qty:100,assetClass:'Real Estate'}]});
+ assert.deepEqual(late.events,[]);
+ const urnm = await dividendRequest({ticker:'URNM',exDates:['2021-12-28'],amount:2.411,trades:[{ticker:'URNM',side:'buy',date:'2021-01-04',qty:20,assetClass:'Stocks'}]});
+ assert.deepEqual(urnm.events.map(e=>[e.date,e.totalReceived]),[['2022-01-03',48.22]]);
+ assert.deepEqual(urnm.meta.coverage,none);
 });

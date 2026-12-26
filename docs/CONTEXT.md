@@ -1,5 +1,12 @@
 # CONTEXT.md — aa-findocs
 
+## v1.35.6 · Pagamentos públicos conhecidos
+
+`lib/dividend-known-payments.js` completa o que as fontes automáticas não
+retornam: datas de pagamento que faltam e, para ativo fora da bolsa (STOR),
+também o valor por cota. A quantidade continua vindo das operações. Para incluir
+um novo caso, confirmar valor e data em fonte pública ou no extrato.
+
 ## v1.35.5 · Cobertura do histórico de dividendos
 
 Os zeros de dezembro de 2025 vistos na v1.35.3 (TFLO e outros) foram reproduzidos com

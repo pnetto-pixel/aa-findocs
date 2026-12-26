@@ -2,6 +2,10 @@
 
 Veja também as [pendências](Features_Roadmap.md) e o [contexto técnico](CONTEXT.md).
 
+## v1.35.6 · 26 de dezembro de 2026
+
+- Inclui os dividendos do STOR de 2021 e 2022, que saiu da bolsa, e as datas de pagamento que faltavam para URNM e PROSY.
+
 ## v1.35.5 · 26 de dezembro de 2026
 
 - O aviso de histórico incompleto em Dividends aparece só quando uma fonte falha ou um pagamento antigo está sem data. O ícone de informação lista os ativos e pagamentos.

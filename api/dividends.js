@@ -40,6 +40,7 @@
 // `meta.payDatesResolvedViaFinnhub` after deploy to confirm real-world coverage.
 
 import { reconcileDividendPayments } from '../lib/dividend-reconciliation.js';
+import { KNOWN_PAYMENTS } from '../lib/dividend-known-payments.js';
 import { getRedis } from '../lib/redis.js';
 import { authenticate } from '../lib/auth.js';
 import { portfolioDigest } from '../lib/portfolio-cache.js';
@@ -77,7 +78,8 @@ import { portfolioDigest } from '../lib/portfolio-cache.js';
 // v13: reconcile equal broker/API payments across month-boundary posting dates.
 // v18: match broker credits payment by payment, require the purchase before the
 //      ex-date, and report which payments are unconfirmed (`meta.coverage`).
-const CACHE_VERSION = 'v18';
+//      v19: fill gaps with known public payments (delisted tickers, missing pay dates).
+const CACHE_VERSION = 'v19';
 const TIMEOUT_MS = 12000;
 // Max day gap when matching a Yahoo ex-date to a Polygon row's ex-date (sources can differ ±1d).
 const EX_DATE_MATCH_TOLERANCE_DAYS = 5;
@@ -354,6 +356,18 @@ function qtyAtDate(transactions, ticker, date) {
   return Math.max(0, qty);
 }
 
+// Add known pay dates to the source's payments. When the source has none (delisted
+// ticker), the known rows with an amount are the payments.
+function withKnownPayments(ticker, divs) {
+  const known = KNOWN_PAYMENTS[ticker.toUpperCase()];
+  if (!known) return divs;
+  if (!divs?.length) {
+    const rows = known.filter((k) => k.amount).map((k) => ({ date: k.exDate, amount: k.amount, payDate: k.payDate }));
+    return rows.length ? rows : divs;
+  }
+  return divs.map((d) => (d.payDate ? d : { ...d, payDate: payDateForExDate(known, d.date) }));
+}
+
 // Shares that earn a dividend: bought before the ex-date. A purchase on the
 // ex-date does not qualify, and a sale on it keeps the right to the payment.
 function qtyEntitled(transactions, ticker, exDate) {
@@ -490,7 +504,7 @@ export default async function handler(req, res) {
       // An empty Yahoo answer is valid: most tickers here simply pay nothing.
       // The fallback only replaces it when it has actual payments to add.
       if (finnhubKey && !divs?.length) divs = (await fetchFinnhubDividends(ticker, finnhubKey)) || divs;
-      return { ticker, divs, history, unknown };
+      return { ticker, divs: withKnownPayments(ticker, divs), history, unknown };
     }, 6),
     readPayDateRows(redis, tickers),
   ]);
